@@ -25,6 +25,8 @@ HEAD_SLACK = 0.25  # how much weaker than the clearest arrowhead another one may
 
 _WING_GAP = 10.0  # px between the line and the wings of an open arrowhead
 _WING_AREA = 40  # px of ink in one wing, at most
+_MIN_CONNECTOR = 14  # px, shortest line that can join two boxes without touching them
+_MIN_REACH, _MAX_REACH = 14.0, 26.0  # px a connector may stop short of a box
 _STEP = 3.0
 _LOOK = 7.0  # ink needed ahead to keep going
 _TURN_LOOK = 12.0  # ink needed to count as a new direction at a corner or junction
@@ -79,7 +81,9 @@ class ConnectorTracer:
         self._size = (width, height)
         _, self._labels, stats, _ = cv2.connectedComponentsWithStats(outside, connectivity=8)
         self._areas = stats[:, cv2.CC_STAT_AREA]
+        self._bounds = stats[:, :4]
         self.ports = self._find_ports(match_head)
+        self.ports += self._find_loose_ends(match_head)
 
     def _find_ports(self, match_head: HeadMatcher) -> list[Port]:
         ports: list[Port] = []
@@ -102,6 +106,63 @@ class ConnectorTracer:
                 head = self._port_head(index, point, component, match_head)
                 ports.append(Port(index, point, component, head))
         return ports
+
+    def _find_loose_ends(self, match_head: HeadMatcher) -> list[Port]:
+        """Ports for connectors that stop just short of a box."""
+        taken = {(port.box, port.component) for port in self.ports}
+        attached = {component for _, component in taken}
+        found: list[Port] = []
+        for component in range(1, len(self._areas)):
+            x, y, w, h = (int(v) for v in self._bounds[component])
+            if self._areas[component] < _WING_AREA or max(w, h) < _MIN_CONNECTOR:
+                continue
+            ys, xs = np.nonzero(self._labels[y : y + h, x : x + w] == component)
+            pixels = np.stack([xs + x, ys + y], axis=1).astype(float)
+            for index, box in enumerate(self._boxes):
+                if (index, component) not in taken:
+                    # An arrow that floats between boxes may leave a wide gap on both sides.
+                    side = min(box[2], box[3])
+                    reach = min(max(_MIN_REACH, 0.35 * side), _MAX_REACH)
+                    if component not in attached:
+                        reach = max(reach, 0.8 * side)
+                    port = self._loose_end(index, component, pixels, reach, match_head)
+                    if port is not None:
+                        found.append(port)
+        return found
+
+    def _loose_end(
+        self,
+        index: int,
+        component: int,
+        pixels: np.ndarray,
+        reach: float,
+        match_head: HeadMatcher,
+    ) -> Port | None:
+        box = self._boxes[index]
+        x, y, w, h = box
+        away = np.hypot(
+            np.maximum(np.maximum(x - pixels[:, 0], pixels[:, 0] - x - w), 0.0),
+            np.maximum(np.maximum(y - pixels[:, 1], pixels[:, 1] - y - h), 0.0),
+        )
+        if away.min() > reach:
+            return None
+        point = pixels[away <= away.min() + 1.0].mean(axis=0)
+        offset = pixels - point
+        distance = np.hypot(offset[:, 0], offset[:, 1])
+        nearby = offset[(distance > 9.0) & (distance < 24.0)]
+        if not len(nearby):
+            return None
+        heading = -nearby.mean(axis=0)
+        norm = float(np.hypot(*heading))
+        if norm < 9.0:  # the line runs past the box instead of ending there
+            return None
+        heading = heading / norm
+        ahead = point + np.arange(0.0, reach + 8.0)[:, None] * heading
+        half = np.array([w, h]) / 2.0 + 2.0
+        if not (np.abs(ahead - _center(box)) <= half).all(axis=1).any():
+            return None
+        tips = point + np.arange(-6.0, 5.0)[:, None] * heading
+        return Port(index, point, component, match_head(self._ink, tips, heading))
 
     def _drop_wings(self, touches: list[tuple[np.ndarray, int]]) -> list[tuple[np.ndarray, int]]:
         """Ignore short strokes beside a line: the wings of an open arrowhead."""

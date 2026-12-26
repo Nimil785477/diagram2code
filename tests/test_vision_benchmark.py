@@ -34,6 +34,20 @@ def test_vision_reads_generated_diagrams_from_the_image_alone(tmp_path, generato
     assert result.direction_accuracy >= 0.90
 
 
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        ("simple", {(0, 1)}),  # an arrow that stops short of both boxes
+        ("branching", {(0, 2), (1, 0), (1, 3), (2, 3)}),  # small open arrows, wide gaps
+        ("branching_arrows", {(0, 1), (0, 2), (1, 3), (2, 3)}),  # thick lines
+    ],
+)
+def test_repository_pictures_are_read_exactly(fixture: str, expected: set) -> None:
+    image = cv2.imread(str(Path(__file__).parent / "fixtures" / f"{fixture}.png"))
+    gray, binary = preprocess_bgr_to_bin(image)
+    assert set(detect_edges(gray, detect_rectangles(binary))) == expected
+
+
 @pytest.mark.parametrize("scale", [1, 3])
 def test_bent_arrows_are_read_at_any_image_size(tmp_path, scale: int) -> None:
     root = _dataset(tmp_path, "synthflow")
