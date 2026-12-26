@@ -58,8 +58,7 @@ def convert(
     split: str | None = None,
     strict: bool = True,
     limit: int | None = None,
-) -> None:
-    ...
+) -> None: ...
 ```
 ### Parameter Semantics
 

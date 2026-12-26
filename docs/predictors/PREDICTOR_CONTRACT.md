@@ -45,8 +45,7 @@ class Predictor(Protocol):
     def predict(
         self,
         sample: DatasetSample,
-    ) -> GraphPrediction:
-        ...
+    ) -> GraphPrediction: ...
 ```
 Interface Rules
 - `predict()` MUST be deterministic for a fixed predictor state
