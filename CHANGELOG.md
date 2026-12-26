@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `learned` predictor: logistic edge scoring for every ordered node pair.
+- Image evidence for `learned`: line ink between boxes and arrowhead position. Samples without a
+  readable image use the geometry-only model.
+- `--image-features` option in `scripts/train_learned_edge_baseline.py`.
+- CI check that installs the built wheel and runs a benchmark from it.
+
+### Fixed
+- Wheels now include the trained models and the `example:minimal_v1` dataset. Before this,
+  `--dataset example:minimal_v1` failed on an installed package.
+
 ## 0.1.8
 
 ### Added
