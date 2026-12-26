@@ -11,6 +11,8 @@
 - Node detection that works when arrows touch, enter or cross a box. Also finds diamonds, ovals and
   rounded boxes, light-on-dark images and coloured boxes with light text.
 - Open (V-shaped) arrowheads, thick lines, and arrows that stop short of the boxes.
+- `diagram2code web`: a local web app with a diagram on the left and Python or JavaScript on the
+  right. Changing the code redraws the diagram.
 - `--image-features` and `--turned-every` options in `scripts/train_learned_edge_baseline.py`.
 - CI check that installs the built wheel and runs a benchmark from it.
 
@@ -21,6 +23,8 @@
   bottom-to-top flow better. This costs about 0.01 edge F1 on the generated straight-arrow tracks.
 
 ### Fixed
+- Images with a transparent background, and image paths with non-ASCII characters on Windows.
+- Pillow is now a declared dependency.
 - Wheels now include the trained models and the `example:minimal_v1` dataset. Before this,
   `--dataset example:minimal_v1` failed on an installed package.
 

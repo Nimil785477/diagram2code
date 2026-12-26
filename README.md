@@ -82,6 +82,21 @@ diagram2code tests/fixtures/branching.png --out outputs
 ```
 This will write outputs (see Generated Files)
 
+## Web app
+
+Open a diagram on the left, get code on the right, and keep both in step:
+
+```bash
+diagram2code web
+```
+
+- Open, drop or paste a picture of a flowchart
+- Choose Python or JavaScript. Every step becomes a function that returns the next step, so decisions and loops are kept
+- Change the code and the diagram follows. Double-click a step to name it
+- Everything runs on your own computer. Pictures and code are not uploaded
+
+Text in the boxes is read if the optional OCR extra and Tesseract are installed. Otherwise steps are numbered.
+
 ## Inspect the detected graph (print summary)
 
 You can inspect the detected nodes, edges, and labels using `--print-graph`.
@@ -261,7 +276,8 @@ If OCR is unavailable, the pipeline still works and labels default to empty.
 - Dashed arrows, block arrows, lines without an arrowhead and arrows drawn through a third box are not read reliably
 - Connectors that overlap along the same stretch can be ambiguous
 - Text inside shapes is only read with the optional OCR extra
-- The generated program calls every step once in order. It does not yet turn decisions into `if` branches or loops
+- `generated_program.py` calls every step once in order. For code that follows decisions and loops, use the web app
+- The web app reads code written in its own style: a step is a function that takes `ctx` and returns the next step
 - Not intended for UML, BPMN, or hand-drawn diagrams
 
 ## Datasets, Predictors & Benchmarks
