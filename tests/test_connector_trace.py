@@ -113,6 +113,22 @@ def test_open_arrowhead_gives_the_direction(tmp_path: Path, bend: bool) -> None:
     assert head > tail
 
 
+def test_corner_of_a_diamond_is_not_an_arrowhead(tmp_path: Path) -> None:
+    img = Image.new("RGB", (400, 300), "white")
+    draw = ImageDraw.Draw(img)
+    diamond = [(200, 40), (280, 90), (200, 140), (120, 90)]
+    draw.line([*diamond, diamond[0], diamond[1]], fill="black", width=2, joint="curve")
+    boxes = {"d": [120, 40, 160, 100], "l": [30, 200, 90, 60], "r": [280, 200, 90, 60]}
+    for x, y, w, h in (boxes["l"], boxes["r"]):
+        draw.rectangle([x, y, x + w, y + h], outline="black", width=2)
+    _arrow(draw, [(120, 90), (75, 90), (75, 200)])
+    _arrow(draw, [(280, 90), (325, 90), (325, 200)])
+    img.save(tmp_path / "d.png")
+    nodes = [{"id": name, "bbox": bbox} for name, bbox in boxes.items()]
+    found = LearnedPredictor().predict({"nodes": nodes, "image_path": tmp_path / "d.png"})
+    assert {(e["from"], e["to"]) for e in found["edges"]} == {("d", "l"), ("d", "r")}
+
+
 def test_no_edge_without_a_line_between_the_boxes(tmp_path: Path) -> None:
     img = Image.new("RGB", (400, 300), "white")
     draw = ImageDraw.Draw(img)

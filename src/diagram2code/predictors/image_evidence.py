@@ -224,9 +224,11 @@ def _match_open_head(ink: np.ndarray, tips: np.ndarray, direction: np.ndarray) -
                 for reach in (1.4, 1.7, 2.0):
                     beyond = tips[:, None, :] - reach * depth * direction + strip
                     blank.append(_sample(ink, beyond).any(axis=1).astype(float))
-            shaft = tips[:, None, :] - np.array([1.0, 1.4, 1.8])[None, :, None] * depth * direction
+            # The line runs up to the tip. Between the edges at a diamond's corner it does not.
+            steps = np.array([0.2, 0.4, 0.6, 1.0, 1.4, 1.8])[None, :, None] * depth * direction
+            shaft = tips[:, None, :] - steps
             lines = [_sample(ink, shaft + shift * normal) for shift in (-1.0, 0.0, 1.0)]
-            on_shaft = np.any(lines, axis=0).mean(axis=1)
+            on_shaft = np.any(lines, axis=0).all(axis=1).astype(float)
             score = np.minimum(np.minimum(*on_wing), on_shaft) - np.max(blank, axis=0)
             best = max(best, float(score.max()))
     return best
@@ -235,7 +237,8 @@ def _match_open_head(ink: np.ndarray, tips: np.ndarray, direction: np.ndarray) -
 def _match_port_head(ink: np.ndarray, tips: np.ndarray, direction: np.ndarray) -> float:
     """Arrowhead match that also needs the ink to narrow sharply behind the head.
 
-    Connectors that leave one port together spread out like a triangle, but keep widening.
+    Connectors that leave one port together spread out like a triangle, but keep widening. The
+    corner of a diamond is a triangle too, but it widens towards the box, not away from it.
     """
     normal = np.array([-direction[1], direction[0]])
     best = 0.0
@@ -248,7 +251,8 @@ def _match_port_head(ink: np.ndarray, tips: np.ndarray, direction: np.ndarray) -
             inked = _sample(ink, row[:, None, :] + lateral[None, :, None] * normal)
             return np.where(inked, np.abs(lateral), 0).max(axis=1)
 
-        narrows = width(1.3 * depth) + 1 < width(0.85 * depth)
+        base = width(0.85 * depth)
+        narrows = (width(1.3 * depth) + 1 < base) & (width(0.35 * depth) < base)
         best = max(best, _match_head(ink, tips[narrows], direction, depths=(depth,)))
     if best < 1.0:
         best = max(best, _match_open_head(ink, tips, direction))

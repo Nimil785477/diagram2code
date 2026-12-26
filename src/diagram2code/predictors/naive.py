@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from PIL import Image
-
 from diagram2code.datasets.types import DatasetSample
 from diagram2code.predictors.types import GraphPrediction
 
@@ -19,6 +17,8 @@ class NaivePredictor:
     name = "naive"
 
     def predict(self, sample: DatasetSample) -> GraphPrediction:
+        from PIL import Image  # only this predictor needs it
+
         with Image.open(sample.image_path) as img:
             width, height = img.size
 
