@@ -15,6 +15,26 @@ class PreprocessResult:
     image_bin: np.ndarray
 
 
+def flatten_to_bgr(image: np.ndarray) -> np.ndarray:
+    """8-bit BGR on white. Diagram tools often export PNGs with a transparent background."""
+    if image.dtype != np.uint8:
+        image = cv2.normalize(image, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    if image.ndim == 2:
+        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    if image.shape[2] == 4:
+        alpha = image[:, :, 3:].astype(np.float32) / 255.0
+        return np.rint(image[:, :, :3] * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
+    return image[:, :, :3]
+
+
+def read_image(path: str | Path) -> np.ndarray | None:
+    """Read an image as BGR on white, or None if it cannot be decoded."""
+    # imdecode instead of imread: imread fails on non-ASCII paths on Windows.
+    raw = np.frombuffer(Path(path).read_bytes(), dtype=np.uint8)
+    image = cv2.imdecode(raw, cv2.IMREAD_UNCHANGED) if raw.size else None
+    return None if image is None else flatten_to_bgr(image)
+
+
 def preprocess_bgr_to_bin(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     Pure preprocessing: takes a BGR image array and returns (gray, bin_img).
@@ -78,7 +98,7 @@ def preprocess_image(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    img = cv2.imread(str(input_path))
+    img = read_image(input_path) if input_path.is_file() else None
     if img is None:
         raise FileNotFoundError(f"Could not read image: {input_path}")
 

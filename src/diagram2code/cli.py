@@ -832,6 +832,22 @@ def main(argv=None) -> int:
         args = ds_parser.parse_args(argv[1:])
         return cmd_dataset(args)
 
+    # Dispatch: web app
+    if argv[:1] == ["web"]:
+        web_parser = argparse.ArgumentParser(
+            prog="diagram2code web",
+            description="Open the web app: a diagram on the left, code on the right.",
+        )
+        web_parser.add_argument("--port", type=int, default=8765, help="Port (default: 8765)")
+        web_parser.add_argument(
+            "--no-browser", action="store_true", help="Do not open a browser window"
+        )
+        web_args = web_parser.parse_args(argv[1:])
+
+        from diagram2code.web.server import serve
+
+        return serve(port=web_args.port, open_browser=not web_args.no_browser)
+
     parser = _build_default_parser()
     args = parser.parse_args(argv)
 
@@ -867,9 +883,9 @@ def main(argv=None) -> int:
     if args.dry_run:
         safe_print("Dry run: no files will be written.")
 
-        from diagram2code.vision.preprocess import preprocess_bgr_to_bin
+        from diagram2code.vision.preprocess import preprocess_bgr_to_bin, read_image
 
-        bgr = cv2.imread(str(in_path))
+        bgr = read_image(in_path)
         if bgr is None:
             safe_print(f"Error: Could not read image: {in_path}")
             return 1
@@ -930,7 +946,7 @@ def main(argv=None) -> int:
     from diagram2code.export_graph import save_graph_json
     from diagram2code.export_matplotlib import generate_from_graph_json as gen_render_script
     from diagram2code.export_program import generate_from_graph_json as gen_program
-    from diagram2code.vision.preprocess import preprocess_image
+    from diagram2code.vision.preprocess import preprocess_image, read_image
 
     # Step 1: preprocess (gated preprocessed.png write)
     result = preprocess_image(str(in_path), out_dir, write_debug=not args.no_debug)
@@ -940,7 +956,7 @@ def main(argv=None) -> int:
     # Step 2: nodes
     nodes = detect_rectangles(result.image_bin)
 
-    bgr = cv2.imread(str(in_path))
+    bgr = read_image(in_path)
     if bgr is None:
         safe_print(f"Error: Could not read image: {in_path}")
         return 1

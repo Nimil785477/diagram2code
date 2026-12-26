@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>diagram2code</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <h1>diagram2code</h1>
+      <div class="bar-group">
+        <button id="open" class="button button-main" type="button">Open diagram</button>
+        <button id="example" class="button" type="button">Try an example</button>
+        <input id="file" type="file" accept="image/*" hidden />
+      </div>
+      <div class="bar-group bar-end">
+        <label class="field"
+          >Language
+          <select id="language">
+            <option value="python">Python</option>
+            <option value="javascript">JavaScript</option>
+          </select></label
+        >
+        <button id="copy" class="button" type="button" disabled>Copy code</button>
+        <button id="download" class="button" type="button" disabled>Download code</button>
+      </div>
+    </header>
+
+    <main id="panes" class="panes">
+      <section id="diagram" class="pane diagram" aria-label="Diagram">
+        <div id="empty" class="empty">
+          <p class="empty-lead">Drop a flowchart here</p>
+          <p>Paste a screenshot, open a file, or start typing code on the right.</p>
+        </div>
+        <svg id="canvas" class="canvas" role="group" aria-label="Live diagram" hidden></svg>
+        <form id="namer" class="namer" hidden>
+          <input id="name" aria-label="Step name" autocomplete="off" maxlength="80" />
+        </form>
+        <label id="compare-field" class="compare" hidden
+          ><input id="compare" type="checkbox" /> Show the original picture</label
+        >
+        <p id="diagram-note" class="note" role="status"></p>
+      </section>
+
+      <div
+        id="divider"
+        class="divider"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize panes"
+        tabindex="0"
+      ></div>
+
+      <section class="pane code" aria-label="Code">
+        <div class="editor">
+          <div id="gutter" class="gutter" aria-hidden="true"></div>
+          <div class="sheet">
+            <pre id="paint" class="paint" aria-hidden="true"></pre>
+            <textarea
+              id="code"
+              class="input"
+              aria-label="Code"
+              aria-describedby="code-note"
+              spellcheck="false"
+              autocapitalize="off"
+              autocomplete="off"
+              wrap="off"
+              placeholder="Your code appears here."
+            ></textarea>
+          </div>
+        </div>
+        <p id="code-note" class="note" role="status"></p>
+      </section>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

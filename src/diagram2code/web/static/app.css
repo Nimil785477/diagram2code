@@ -1,0 +1,420 @@
+/* Drafting film, ink and one highlighter. The highlighter always means the same thing:
+   this step and this function are the same step. */
+:root {
+  --film: #e9eef2;
+  --sheet: #ffffff;
+  --ink: #16233b;
+  --soft: #55647a;
+  --rule: #c3ced8;
+  --line: #2a5da8;
+  --marker: #ffdf5e;
+  --wrong: #b42318;
+  --lettering: Bahnschrift, "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
+  --typed: "Cascadia Code", "SF Mono", Consolas, "DejaVu Sans Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--film);
+  color: var(--ink);
+  font: 15px/1.45 var(--lettering);
+}
+
+:focus-visible {
+  outline: 2px solid var(--line);
+  outline-offset: 2px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 10px 16px;
+}
+
+.bar h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar-end {
+  margin-left: auto;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--soft);
+}
+
+.button,
+.field select {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled),
+.field select:hover {
+  border-color: var(--ink);
+}
+
+.button:disabled {
+  color: #8794a5;
+  cursor: default;
+}
+
+.button-main {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.button-main:hover:not(:disabled) {
+  background: #24365a;
+}
+
+.panes {
+  --split: 50%;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(240px, var(--split)) 9px minmax(280px, 1fr);
+  min-height: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.divider {
+  position: relative;
+  background: var(--film);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.divider::before {
+  position: absolute;
+  inset: 0 4px;
+  background: var(--rule);
+  content: "";
+}
+
+.divider:hover::before,
+.divider:focus-visible::before {
+  background: var(--line);
+}
+
+.note {
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 16px;
+  border-top: 1px solid var(--rule);
+  background: var(--film);
+  color: var(--soft);
+}
+
+.note.is-wrong {
+  color: var(--wrong);
+}
+
+/* Diagram */
+.diagram {
+  background: var(--sheet);
+}
+
+.diagram.is-over {
+  box-shadow: inset 0 0 0 3px var(--line);
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 34ch;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.empty p {
+  margin: 0;
+  color: var(--soft);
+}
+
+.empty .empty-lead {
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 28px;
+  line-height: 1.15;
+}
+
+.canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.compare {
+  display: flex;
+  order: -1;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  padding: 10px 16px 4px;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.picture {
+  opacity: 0;
+}
+
+.is-comparing .picture {
+  opacity: 0.45;
+}
+
+.is-comparing .shape {
+  fill-opacity: 0.35;
+}
+
+.shape {
+  fill: var(--sheet);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.step {
+  cursor: pointer;
+}
+
+.step:focus-visible {
+  outline: none;
+}
+
+.step:hover .shape,
+.step:focus-visible .shape {
+  stroke: var(--line);
+  stroke-width: 3;
+}
+
+.step.is-here .shape {
+  fill: var(--marker);
+}
+
+.step.is-new .shape {
+  animation: appear 0.9s ease-out;
+}
+
+@keyframes appear {
+  from {
+    fill: var(--marker);
+    stroke-width: 6;
+  }
+}
+
+.step text,
+.way text {
+  fill: var(--ink);
+  font-family: var(--lettering);
+  text-anchor: middle;
+  dominant-baseline: central;
+  user-select: none;
+}
+
+.way path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.way text {
+  stroke: var(--sheet);
+  stroke-width: 5;
+  paint-order: stroke;
+}
+
+.tip {
+  fill: var(--line);
+}
+
+.is-stale .canvas {
+  opacity: 0.45;
+}
+
+.namer {
+  position: absolute;
+  margin: 0;
+}
+
+.namer input {
+  width: 100%;
+  height: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 2px solid var(--line);
+  border-radius: 2px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+}
+
+/* Code */
+.code {
+  background: #f8fafb;
+}
+
+.editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  font: 13.5px/21px var(--typed);
+}
+
+.gutter {
+  flex: none;
+  overflow: hidden;
+  min-width: 46px;
+  padding: 12px 10px 12px 12px;
+  color: #6b7a8d;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+
+.gutter .is-wrong {
+  color: var(--wrong);
+  font-weight: 700;
+}
+
+.sheet {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.paint,
+.input {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 12px 16px 12px 4px;
+  border: 0;
+  font: inherit;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.paint {
+  overflow: hidden;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+  resize: none;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--soft);
+}
+
+.input::selection {
+  background: rgb(42 93 168 / 24%);
+}
+
+.paint .here {
+  display: inline-block;
+  min-width: 100%;
+  background: linear-gradient(var(--marker), var(--marker)) left / 100% 100%;
+}
+
+.paint .wrong {
+  text-decoration: underline wavy var(--wrong);
+  text-underline-offset: 3px;
+}
+
+.word {
+  color: #8a2a6b;
+}
+
+.text {
+  color: #1c6b45;
+}
+
+.remark {
+  color: #64748b;
+}
+
+@media (max-width: 760px) {
+  .bar-end {
+    margin-left: 0;
+  }
+
+  .panes {
+    grid-template-rows: minmax(260px, 45vh) minmax(300px, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+
+  .divider {
+    display: none;
+  }
+
+  .code {
+    border-top: 1px solid var(--rule);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step.is-new .shape {
+    animation: none;
+  }
+}
