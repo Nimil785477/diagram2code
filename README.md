@@ -95,7 +95,7 @@ diagram2code web
 - Change the code and the diagram follows. Double-click a step to name it
 - Everything runs on your own computer. Pictures and code are not uploaded
 
-Text in the boxes is read if the optional OCR extra and Tesseract are installed. Otherwise steps are numbered.
+Text in the boxes, and Yes/No beside the arrows of a decision, is read if the optional OCR extra and Tesseract are installed. Otherwise steps are numbered.
 
 ## Inspect the detected graph (print summary)
 
@@ -271,14 +271,15 @@ Requirements:
 If OCR is unavailable, the pipeline still works and labels default to empty.
 
 ## Limitations
-- Best on clean, digitally drawn flowcharts: boxes, diamonds, ovals and rounded boxes with outlines
-- Reads straight, elbow and curved arrows, with filled or open arrowheads
+- Best on clean, digitally drawn flowcharts: boxes, diamonds, ovals, cylinders and rounded boxes with outlines
+- Reads straight, elbow and curved arrows, with filled, open or hollow arrowheads
 - Dashed arrows, block arrows, lines without an arrowhead and arrows drawn through a third box are not read reliably
 - Connectors that overlap along the same stretch can be ambiguous
 - Text inside shapes is only read with the optional OCR extra
 - `generated_program.py` calls every step once in order. For code that follows decisions and loops, use the web app
 - The web app reads code written in its own style: a step is a function that takes `ctx` and returns the next step
-- Not intended for UML, BPMN, or hand-drawn diagrams
+- Hand-drawn pages are often read wrongly. Check every arrow
+- Not intended for UML or BPMN
 
 ## Datasets, Predictors & Benchmarks
 
@@ -296,7 +297,7 @@ This functionality is optional and intended for:
 
 ### Included predictors
 - `oracle` — upper bound using ground-truth graphs
-- `learned` — logistic edge scoring from reference nodes, box geometry and image evidence
+- `learned` — edge scoring from reference nodes, box geometry and image evidence. See [training data and credits](docs/predictors/LEARNED.md)
 - `heuristic` — deterministic non-ML baseline
 - `naive` — weak baseline returning a single centered node and no edges
 - `vision` — nodes and edges from the image alone, as used by `diagram2code image.png`
