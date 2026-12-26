@@ -6,8 +6,14 @@
 - `learned` predictor: logistic edge scoring for every ordered node pair.
 - Image evidence for `learned`: line ink between boxes and arrowhead position. Samples without a
   readable image use the geometry-only model.
-- `--image-features` option in `scripts/train_learned_edge_baseline.py`.
+- Connector tracing for `learned`: elbow, shared-trunk, curved and crossing connectors now count
+  as edge evidence.
+- `--image-features` and `--turned-every` options in `scripts/train_learned_edge_baseline.py`.
 - CI check that installs the built wheel and runs a benchmark from it.
+
+### Changed
+- `learned` is trained with some flipped and turned samples, so it handles right-to-left and
+  bottom-to-top flow better. This costs about 0.01 edge F1 on the generated straight-arrow tracks.
 
 ### Fixed
 - Wheels now include the trained models and the `example:minimal_v1` dataset. Before this,
