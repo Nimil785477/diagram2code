@@ -44,6 +44,17 @@ jobs:
       - name: Run tests
         run: pytest -q
 
+      - name: Installed wheel smoke (bundled models and example dataset)
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir "$RUNNER_TEMP/dist"
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/dist/*.whl
+          cd "$RUNNER_TEMP"
+          wheel-env/bin/python -m diagram2code dataset build synthflow --out wheel-smoke --split test --num-samples 2 --seed 0
+          wheel-env/bin/python -m diagram2code benchmark --dataset wheel-smoke --split test --predictor learned
+          wheel-env/bin/python -m diagram2code benchmark --dataset example:minimal_v1 --predictor oracle
+
       - name: Benchmark smoke (example:minimal_v1 + oracle)
         run: |
           mkdir -p outputs

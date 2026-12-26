@@ -37,6 +37,13 @@ diagram2code = "diagram2code.cli:main"
 [tool.setuptools]
 package-dir = {"" = "src"}
 
+[tool.setuptools.package-data]
+diagram2code = [
+    "predictors/*.json",
+    "datasets/examples/**/*.json",
+    "datasets/examples/**/*.svg",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
