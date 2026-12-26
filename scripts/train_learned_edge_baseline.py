@@ -9,6 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from diagram2code.datasets.loader import load_dataset
+from diagram2code.predictors.image_evidence import (
+    extract_image_features,
+    image_feature_names,
+    load_ink_mask,
+)
 from diagram2code.predictors.pairwise_features import extract_pair_features, feature_names
 
 
@@ -143,12 +148,33 @@ def _negative_priority(
     return priority, by_name["rank_by_distance_norm"]
 
 
+def _pair_features(
+    source_node: dict[str, Any],
+    target_node: dict[str, Any],
+    nodes: list[dict[str, Any]],
+    image_width: float,
+    image_height: float,
+    ink: Any | None,
+) -> list[float]:
+    feats = extract_pair_features(
+        source_node=source_node,
+        target_node=target_node,
+        image_width=image_width,
+        image_height=image_height,
+        candidate_nodes=nodes,
+    )
+    if ink is not None:
+        feats += extract_image_features(ink, source_node, target_node, nodes)
+    return feats
+
+
 def build_pairwise_training_examples(
     dataset_roots: list[Path],
     *,
     split: str,
     negative_ratio: int,
     seed: int,
+    image_features: bool = False,
 ) -> tuple[list[list[float]], list[int]]:
     rng = random.Random(seed)
 
@@ -166,6 +192,13 @@ def build_pairwise_training_examples(
             width, height = _sample_image_size(sample)
             gold_edges = {_edge_endpoints(edge) for edge in edges}
 
+            ink = None
+            if image_features:
+                image_path = _sample_field(sample, "image_path")
+                ink = load_ink_mask(image_path)
+                if ink is None:
+                    raise ValueError(f"--image-features needs a readable image: {image_path}")
+
             positives: list[tuple[dict[str, Any], dict[str, Any]]] = []
             negatives: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
@@ -180,15 +213,7 @@ def build_pairwise_training_examples(
                         negatives.append((src, dst))
 
             for src, dst in positives:
-                X.append(
-                    extract_pair_features(
-                        source_node=src,
-                        target_node=dst,
-                        image_width=width,
-                        image_height=height,
-                        candidate_nodes=nodes,
-                    )
-                )
+                X.append(_pair_features(src, dst, nodes, width, height, ink))
                 y.append(1)
 
             if positives:
@@ -209,15 +234,7 @@ def build_pairwise_training_examples(
             rng.shuffle(selected)
 
             for src, dst in selected:
-                X.append(
-                    extract_pair_features(
-                        source_node=src,
-                        target_node=dst,
-                        image_width=width,
-                        image_height=height,
-                        candidate_nodes=nodes,
-                    )
-                )
+                X.append(_pair_features(src, dst, nodes, width, height, ink))
                 y.append(0)
 
     return X, y
@@ -317,11 +334,15 @@ def export_model_artifact(
     bias: float,
     threshold: float,
     top_k: int,
+    image_features: bool = False,
 ) -> None:
+    names = feature_names()
+    if image_features:
+        names += image_feature_names()
     artifact = {
         "schema_version": 1,
         "model_type": "logistic_regression",
-        "feature_names": feature_names(),
+        "feature_names": names,
         "coef": weights,
         "intercept": bias,
         "threshold": threshold,
@@ -348,6 +369,11 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=2)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
+        "--image-features",
+        action="store_true",
+        help="Add image evidence (line ink, arrowheads). Write to learned_image_model.json.",
+    )
+    parser.add_argument(
         "--out",
         default="src/diagram2code/predictors/learned_model.json",
         help="Output artifact path.",
@@ -362,6 +388,7 @@ def main() -> None:
         split=args.split,
         negative_ratio=args.negative_ratio,
         seed=args.seed,
+        image_features=args.image_features,
     )
 
     weights, bias = train_logistic_regression(
@@ -387,6 +414,7 @@ def main() -> None:
         bias=bias,
         threshold=args.threshold,
         top_k=args.top_k,
+        image_features=args.image_features,
     )
 
     label_counts = Counter(y)
