@@ -12,23 +12,32 @@ It uses reference nodes, so it measures edge inference only, not node detection.
 
 ## Image features
 
-- `line_ink`: inked fraction of the straight gap between two boxes, 0 if a third box is in the way
+- `line_ink`: 1 for a pair joined by a bent connector. For a straight one, the inked fraction of
+  the gap between the boxes. 0 if the pair is not joined or a third box is in the way
 - `head_at_target`, `head_at_source`: match for a filled arrowhead at each end
+
+Straight arrows are read first. Ink they do not explain is traced from box to box by
+`connector_trace.py`, which handles elbows, shared trunks, curves and crossings.
 
 Reference edges are never read during prediction.
 
 ## Known limits
 
-- Connectors must be roughly straight. Elbow and curved connectors score poorly.
+- Connectors that overlap along the same stretch can be ambiguous, even to a person.
+- Curves that merge or cross at a shallow angle are often missed.
+- Connectors drawn through a third box are not followed.
 - Arrowheads are expected to be filled and about 7 to 16 px long.
 
 ## Retraining
+
+`--turned-every 8` adds a flipped or turned copy of every eighth sample. The generators only draw
+left-to-right and top-to-bottom flow, and real diagrams also run the other way.
 
 ```powershell
 python -m diagram2code dataset build synthflow --out outputs\synthflow_train --split train --num-samples 128 --seed 0
 python -m diagram2code dataset build realworld-like --out outputs\realworld_like_train --split train --num-samples 128 --seed 0
 python scripts\train_learned_edge_baseline.py `
   --dataset outputs\synthflow_train --dataset outputs\realworld_like_train `
-  --split train --image-features --epochs 100 --threshold 0.6 --top-k 3 `
+  --split train --image-features --turned-every 8 --epochs 100 --threshold 0.6 --top-k 3 `
   --out src\diagram2code\predictors\learned_image_model.json
 ```

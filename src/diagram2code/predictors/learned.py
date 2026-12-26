@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .image_evidence import extract_image_features, image_feature_names, load_ink_mask
+from .image_evidence import image_feature_names, image_features_by_pair, load_ink_mask
 from .learned_model_artifact import LearnedEdgeScorer, LearnedModelArtifact
 from .pairwise_features import extract_pair_features, feature_names
 
@@ -122,6 +122,7 @@ class LearnedPredictor:
         if self._image_scorer is not None:
             ink = load_ink_mask(_sample_field(sample, "image_path"))
         scorer = self._scorer if ink is None else self._image_scorer
+        image_features = None if ink is None else image_features_by_pair(ink, nodes)
 
         scored_edges: list[tuple[float, str, str]] = []
 
@@ -139,8 +140,8 @@ class LearnedPredictor:
                     image_height=image_height,
                     candidate_nodes=nodes,
                 )
-                if ink is not None:
-                    feats += extract_image_features(ink, src, dst, nodes)
+                if image_features is not None:
+                    feats += image_features[(str(src["id"]), str(dst["id"]))]
                 score = scorer.score(feats)
                 local_scores.append((score, str(src["id"]), str(dst["id"])))
 

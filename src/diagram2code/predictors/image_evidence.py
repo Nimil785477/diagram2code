@@ -14,6 +14,8 @@ from typing import Any
 import cv2
 import numpy as np
 
+from .connector_trace import ConnectorTracer
+
 IMAGE_FEATURE_NAMES = [
     "line_ink",
     "head_at_target",
@@ -23,6 +25,7 @@ IMAGE_FEATURE_NAMES = [
 _BOX_MARGIN = 5.0  # px around a box border that belongs to the box, not to the line
 _LINE_HALF_WIDTH = 2  # px tolerance either side of the straight centre line
 _HEAD_DEPTHS = (7.0, 9.0, 12.0, 16.0)  # arrowhead lengths to look for, in px
+_PORT_HEAD_DEPTHS = (7.0, 8.0, 9.0, 10.0, 12.0, 14.0, 16.0)
 _HEAD_SLOPE = math.tan(math.pi / 6)
 _HEAD_FLANK_GAP = 3.0
 
@@ -127,14 +130,23 @@ def _head_score(ink: np.ndarray, source: dict[str, Any], target: dict[str, Any])
         return 0.0
 
     direction = (end - start) / length
-    normal = np.array([-direction[1], direction[0]])
     tips = start + np.arange(0.0, length + 1.0)[:, None] * direction
-    tips = tips[_inside(tips, target, _BOX_MARGIN)]
+    return _match_head(ink, tips[_inside(tips, target, _BOX_MARGIN)], direction)
+
+
+def _match_head(
+    ink: np.ndarray,
+    tips: np.ndarray,
+    direction: np.ndarray,
+    depths: tuple[float, ...] = _HEAD_DEPTHS,
+) -> float:
+    """Best arrowhead match over candidate tip positions, for an arrow moving along direction."""
     if len(tips) == 0:
         return 0.0
 
+    normal = np.array([-direction[1], direction[0]])
     best = 0.0
-    for depth in _HEAD_DEPTHS:
+    for depth in depths:
         along = np.array([0.6, 0.75, 0.9]) * depth
         filled = 0.65 * along * _HEAD_SLOPE
         flank_along = np.array([0.15, 0.45, 0.75]) * depth
@@ -173,3 +185,67 @@ def extract_image_features(
         _head_score(ink, source_node, target_node),
         _head_score(ink, target_node, source_node),
     ]
+
+
+def _match_port_head(ink: np.ndarray, tips: np.ndarray, direction: np.ndarray) -> float:
+    """Arrowhead match that also needs the ink to narrow sharply behind the head.
+
+    Connectors that leave one port together spread out like a triangle, but keep widening.
+    """
+    normal = np.array([-direction[1], direction[0]])
+    best = 0.0
+    for depth in _PORT_HEAD_DEPTHS:
+        reach = math.ceil(depth * _HEAD_SLOPE) + 4
+        lateral = np.arange(-reach, reach + 1)
+
+        def width(along: float, lateral: np.ndarray = lateral) -> np.ndarray:
+            row = tips - along * direction
+            inked = _sample(ink, row[:, None, :] + lateral[None, :, None] * normal)
+            return np.where(inked, np.abs(lateral), 0).max(axis=1)
+
+        narrows = width(1.3 * depth) + 1 < width(0.85 * depth)
+        best = max(best, _match_head(ink, tips[narrows], direction, depths=(depth,)))
+    return best
+
+
+_STRAIGHT_INK = 0.9  # line ink needed before a pair counts as joined by a straight arrow
+
+
+def image_features_by_pair(
+    ink: np.ndarray, nodes: list[dict[str, Any]]
+) -> dict[tuple[str, str], list[float]]:
+    """Image features for every ordered pair, in IMAGE_FEATURE_NAMES order.
+
+    Straight arrows are read directly. Ink that no straight arrow explains is then traced, so
+    a pair joined by a bent connector gets the values an equivalent straight arrow would get.
+    """
+    ids = [str(node["id"]) for node in nodes]
+    features = {
+        (ids[a], ids[b]): extract_image_features(ink, nodes[a], nodes[b], nodes)
+        for a in range(len(nodes))
+        for b in range(len(nodes))
+        if ids[a] != ids[b]
+    }
+
+    straight = [
+        (a, b)
+        for a in range(len(nodes))
+        for b in range(a + 1, len(nodes))
+        if features.get((ids[a], ids[b]), [0.0])[0] >= _STRAIGHT_INK
+    ]
+    tracer = ConnectorTracer(ink, [_box(node) for node in nodes], _match_port_head)
+    links, spurious = tracer.links(straight)
+    joined = set(straight) - spurious
+    for a in range(len(nodes)):
+        for b in range(len(nodes)):
+            if a != b and (min(a, b), max(a, b)) not in joined:
+                features[(ids[a], ids[b])][0] = 0.0  # stubs of other connectors, not a line
+
+    for (a, b), port in links.items():
+        if (min(a, b), max(a, b)) in joined:
+            continue
+        back = links[(b, a)].head if (b, a) in links else 0.0
+        features[(ids[a], ids[b])] = [1.0, port.head, back]
+        if (b, a) not in links:
+            features[(ids[b], ids[a])] = [1.0, 0.0, port.head]
+    return features

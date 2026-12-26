@@ -10,8 +10,8 @@ from typing import Any
 
 from diagram2code.datasets.loader import load_dataset
 from diagram2code.predictors.image_evidence import (
-    extract_image_features,
     image_feature_names,
+    image_features_by_pair,
     load_ink_mask,
 )
 from diagram2code.predictors.pairwise_features import extract_pair_features, feature_names
@@ -154,7 +154,7 @@ def _pair_features(
     nodes: list[dict[str, Any]],
     image_width: float,
     image_height: float,
-    ink: Any | None,
+    image_features: dict[tuple[str, str], list[float]] | None,
 ) -> list[float]:
     feats = extract_pair_features(
         source_node=source_node,
@@ -163,9 +163,41 @@ def _pair_features(
         image_height=image_height,
         candidate_nodes=nodes,
     )
-    if ink is not None:
-        feats += extract_image_features(ink, source_node, target_node, nodes)
+    if image_features is not None:
+        feats += image_features[(str(source_node["id"]), str(target_node["id"]))]
     return feats
+
+
+def _orientations(nodes: list[dict[str, Any]], ink: Any) -> list[tuple[list[dict[str, Any]], Any]]:
+    """The sample in all eight flips and quarter turns, starting with the original.
+
+    The generators only draw left-to-right and top-to-bottom flow. Real diagrams also run
+    right-to-left and bottom-to-top.
+    """
+    out = []
+    for transpose in (False, True):
+        for flip_x in (False, True):
+            for flip_y in (False, True):
+                turned = ink.T if transpose else ink
+                height, width = turned.shape
+                turned = turned[:, ::-1] if flip_x else turned
+                turned = turned[::-1, :] if flip_y else turned
+                moved = []
+                for node in nodes:
+                    x, y, w, h = node["bbox"]
+                    if transpose:
+                        x, y, w, h = y, x, h, w
+                    x = width - 1 - x - w if flip_x else x
+                    y = height - 1 - y - h if flip_y else y
+                    moved.append({**node, "bbox": [x, y, w, h]})
+                out.append((moved, turned.copy()))
+    return out
+
+
+def _node_extent(nodes: list[dict[str, Any]]) -> tuple[float, float]:
+    right = max(float(n["bbox"][0]) + float(n["bbox"][2]) for n in nodes)
+    bottom = max(float(n["bbox"][1]) + float(n["bbox"][3]) for n in nodes)
+    return max(right, 1.0), max(bottom, 1.0)
 
 
 def build_pairwise_training_examples(
@@ -175,6 +207,7 @@ def build_pairwise_training_examples(
     negative_ratio: int,
     seed: int,
     image_features: bool = False,
+    turned_every: int = 0,
 ) -> tuple[list[list[float]], list[int]]:
     rng = random.Random(seed)
 
@@ -185,7 +218,7 @@ def build_pairwise_training_examples(
         dataset = load_dataset(dataset_root)
         samples = _resolve_split_samples(dataset, split)
 
-        for sample in samples:
+        for index, sample in enumerate(samples):
             nodes = _sample_nodes(sample)
             edges = _sample_edges(sample)
 
@@ -199,43 +232,56 @@ def build_pairwise_training_examples(
                 if ink is None:
                     raise ValueError(f"--image-features needs a readable image: {image_path}")
 
-            positives: list[tuple[dict[str, Any], dict[str, Any]]] = []
-            negatives: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            views = [(nodes, ink)]
+            if turned_every and index % turned_every == 0:
+                if ink is None:
+                    raise ValueError("--turned-every needs --image-features")
+                turned = _orientations(nodes, ink)
+                views.append(turned[1 + (index // turned_every) % (len(turned) - 1)])
 
-            for src in nodes:
-                for dst in nodes:
-                    if str(src["id"]) == str(dst["id"]):
-                        continue
-                    pair = (str(src["id"]), str(dst["id"]))
-                    if pair in gold_edges:
-                        positives.append((src, dst))
-                    else:
-                        negatives.append((src, dst))
-
-            for src, dst in positives:
-                X.append(_pair_features(src, dst, nodes, width, height, ink))
-                y.append(1)
-
-            if positives:
-                negatives.sort(
-                    key=lambda pair: _negative_priority(
-                        source_node=pair[0],
-                        target_node=pair[1],
-                        image_width=width,
-                        image_height=height,
-                        nodes=nodes,
-                    )
+            for nodes, view_ink in views:
+                if view_ink is not ink:
+                    width, height = _node_extent(nodes)
+                pair_features = (
+                    image_features_by_pair(view_ink, nodes) if view_ink is not None else None
                 )
-                keep_n = min(len(negatives), negative_ratio * len(positives))
-                selected = negatives[:keep_n]
-            else:
-                selected = []
+                positives: list[tuple[dict[str, Any], dict[str, Any]]] = []
+                negatives: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
-            rng.shuffle(selected)
+                for src in nodes:
+                    for dst in nodes:
+                        if str(src["id"]) == str(dst["id"]):
+                            continue
+                        pair = (str(src["id"]), str(dst["id"]))
+                        if pair in gold_edges:
+                            positives.append((src, dst))
+                        else:
+                            negatives.append((src, dst))
 
-            for src, dst in selected:
-                X.append(_pair_features(src, dst, nodes, width, height, ink))
-                y.append(0)
+                for src, dst in positives:
+                    X.append(_pair_features(src, dst, nodes, width, height, pair_features))
+                    y.append(1)
+
+                if positives:
+                    negatives.sort(
+                        key=lambda pair: _negative_priority(
+                            source_node=pair[0],
+                            target_node=pair[1],
+                            image_width=width,
+                            image_height=height,
+                            nodes=nodes,
+                        )
+                    )
+                    keep_n = min(len(negatives), negative_ratio * len(positives))
+                    selected = negatives[:keep_n]
+                else:
+                    selected = []
+
+                rng.shuffle(selected)
+
+                for src, dst in selected:
+                    X.append(_pair_features(src, dst, nodes, width, height, pair_features))
+                    y.append(0)
 
     return X, y
 
@@ -374,6 +420,12 @@ def main() -> None:
         help="Add image evidence (line ink, arrowheads). Write to learned_image_model.json.",
     )
     parser.add_argument(
+        "--turned-every",
+        type=int,
+        default=0,
+        help="Also train on a flipped or turned copy of every Nth sample (0 = off).",
+    )
+    parser.add_argument(
         "--out",
         default="src/diagram2code/predictors/learned_model.json",
         help="Output artifact path.",
@@ -389,6 +441,7 @@ def main() -> None:
         negative_ratio=args.negative_ratio,
         seed=args.seed,
         image_features=args.image_features,
+        turned_every=args.turned_every,
     )
 
     weights, bias = train_logistic_regression(
