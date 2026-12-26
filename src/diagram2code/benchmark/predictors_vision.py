@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from diagram2code.benchmark.predictor import PredGraph
-from diagram2code.vision.detect_arrows import detect_arrow_edges
+from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_shapes import detect_rectangles
 from diagram2code.vision.preprocess import preprocess_image
 
@@ -63,7 +63,7 @@ class VisionPredictor:
             binary = _extract_binary(pre)
 
             nodes = detect_rectangles(binary)
-            edges = detect_arrow_edges(binary, nodes)
+            edges = detect_edges(pre.image_gray, nodes)
 
             pred_nodes = [{"id": n.id, "bbox": list(n.bbox)} for n in nodes]
             pred_edges = [{"from": str(u), "to": str(v)} for (u, v) in edges]

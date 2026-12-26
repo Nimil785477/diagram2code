@@ -6,6 +6,14 @@ import cv2
 import numpy as np
 
 from diagram2code.schema import Node
+from diagram2code.vision.detect_boxes import find_node_boxes
+
+
+def _covers(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    """True if a covers at least half of b."""
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return w > 0 and h > 0 and w * h >= 0.5 * b[2] * b[3]
 
 
 def _iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
@@ -36,9 +44,13 @@ def detect_rectangles(
     debug_path: str | Path | None = None,
 ) -> list[Node]:
     """
-    Detect rectangular nodes in a preprocessed (binary) image.
+    Detect nodes in a preprocessed (binary) image: rectangles, diamonds, ovals, rounded boxes.
     Expects white shapes on black background (THRESH_BINARY_INV style).
+
+    Outlines are searched for first, which works when arrows touch or cross them. Isolated
+    four-corner shapes are added after that, which also covers filled and tilted boxes.
     """
+    outlines = find_node_boxes(binary_img)
     contours, _ = cv2.findContours(binary_img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     bboxes: list[tuple[int, int, int, int]] = []
@@ -64,9 +76,12 @@ def detect_rectangles(
         if aspect < 0.4 or aspect > 2.5:
             continue
 
+        if any(_covers(box, (x, y, w, h)) or _covers((x, y, w, h), box) for box in outlines):
+            continue
+
         bboxes.append((x, y, w, h))
 
-    bboxes = _dedupe_bboxes(bboxes)
+    bboxes = _dedupe_bboxes([*outlines, *bboxes])
 
     # stable ordering: left-to-right then top-to-bottom
     bboxes = sorted(bboxes, key=lambda bb: (bb[0], bb[1]))

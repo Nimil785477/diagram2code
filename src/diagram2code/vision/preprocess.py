@@ -21,6 +21,8 @@ def preprocess_bgr_to_bin(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     Does NOT write anything to disk. Safe to use in --dry-run.
     """
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    if float(np.median(gray)) < 110:  # light strokes on a dark background
+        gray = 255 - gray
     gray_blur = cv2.GaussianBlur(gray, (5, 5), 0)
 
     # Robust to uneven lighting (phone photos)
@@ -33,11 +35,31 @@ def preprocess_bgr_to_bin(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         7,
     )
 
+    # Light text on a coloured box makes the colour around it look dark. Compare with the
+    # surroundings once thin light strokes are gone: a real stroke is still darker, flat
+    # colour is not.
+    without_text = cv2.morphologyEx(gray_blur, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    surroundings = cv2.GaussianBlur(without_text, (31, 31), 0)
+    bin_img[gray_blur.astype(np.int16) > surroundings.astype(np.int16) - 4] = 0
+
     # Close tiny gaps in strokes
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
     bin_img = cv2.morphologyEx(bin_img, cv2.MORPH_CLOSE, kernel, iterations=1)
 
     return gray, bin_img
+
+
+def fine_ink(gray: np.ndarray) -> np.ndarray:
+    """
+    Boolean mask of strokes at their true width, for reading lines and arrowheads.
+
+    The binary image above blurs and closes strokes. That helps to find outlines, but it hides
+    small arrowheads and joins neighbouring lines.
+    """
+    mask = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 15
+    )
+    return mask > 0
 
 
 def preprocess_image(
