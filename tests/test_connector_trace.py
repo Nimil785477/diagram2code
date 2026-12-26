@@ -92,6 +92,39 @@ def test_crossing_elbows_are_not_mixed_up(tmp_path: Path, trunk_x: int, rail_y: 
     assert _links(tmp_path / "d.png", boxes, arrows) == {"ac", "db"}
 
 
+@pytest.mark.parametrize("bend", [False, True])
+def test_open_arrowhead_gives_the_direction(tmp_path: Path, bend: bool) -> None:
+    boxes = {**LEFT, "b": [280, 120, 60, 40]}
+    points = [(80, 140), (180, 140), (180, 146), (280, 146)] if bend else [(80, 140), (280, 140)]
+    img = Image.new("RGB", (400, 300), "white")
+    draw = ImageDraw.Draw(img)
+    draw.line(points, fill="black", width=2)
+    tip_x, tip_y = points[-1]
+    for side in (-6, 6):
+        draw.line([(tip_x, tip_y), (tip_x - 10, tip_y + side)], fill="black", width=2)
+    for x, y, w, h in boxes.values():
+        draw.rectangle([x, y, x + w, y + h], outline="black", width=2)
+    img.save(tmp_path / "d.png")
+
+    nodes = [{"id": name, "bbox": bbox} for name, bbox in boxes.items()]
+    features = image_features_by_pair(load_ink_mask(tmp_path / "d.png"), nodes)
+    line, head, tail = features[("a", "b")]
+    assert line >= 0.9
+    assert head > tail
+
+
+def test_no_edge_without_a_line_between_the_boxes(tmp_path: Path) -> None:
+    img = Image.new("RGB", (400, 300), "white")
+    draw = ImageDraw.Draw(img)
+    boxes = {**LEFT, "b": [280, 120, 60, 40]}
+    for x, y, w, h in boxes.values():
+        draw.rectangle([x, y, x + w, y + h], outline="black", width=2)
+    img.save(tmp_path / "d.png")
+    nodes = [{"id": name, "bbox": bbox} for name, bbox in boxes.items()]
+    sample = {"nodes": nodes, "image_path": tmp_path / "d.png"}
+    assert LearnedPredictor().predict(sample)["edges"] == []
+
+
 def _redraw_with_elbows(dataset_root: Path) -> None:
     for sample in load_dataset(dataset_root).samples("test"):
         graph = sample.load_graph_json()

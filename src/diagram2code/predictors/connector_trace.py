@@ -21,7 +21,10 @@ HeadMatcher = Callable[[np.ndarray, np.ndarray, np.ndarray], float]
 
 PORT_MARGIN = 5  # px between a box border and the ring where ports are read
 HEAD_MIN = 0.6  # arrowhead match needed to call a port the target end
+HEAD_SLACK = 0.25  # how much weaker than the clearest arrowhead another one may be
 
+_WING_GAP = 10.0  # px between the line and the wings of an open arrowhead
+_WING_AREA = 40  # px of ink in one wing, at most
 _STEP = 3.0
 _LOOK = 7.0  # ink needed ahead to keep going
 _TURN_LOOK = 12.0  # ink needed to count as a new direction at a corner or junction
@@ -74,7 +77,8 @@ class ConnectorTracer:
         # Tolerate one-pixel centring errors while following a line.
         self._wide = cv2.dilate(outside, np.ones((3, 3), np.uint8)) > 0
         self._size = (width, height)
-        _, self._labels = cv2.connectedComponents(outside, connectivity=8)
+        _, self._labels, stats, _ = cv2.connectedComponentsWithStats(outside, connectivity=8)
+        self._areas = stats[:, cv2.CC_STAT_AREA]
         self.ports = self._find_ports(match_head)
 
     def _find_ports(self, match_head: HeadMatcher) -> list[Port]:
@@ -89,13 +93,27 @@ class ConnectorTracer:
                 continue
             window = self._outside[cy0:cy1, cx0:cx1]
             count, labels = cv2.connectedComponents(window, connectivity=8)
+            touches = []
             for label in range(1, count):
                 ys, xs = np.nonzero(labels == label)
                 point = np.array([xs.mean() + cx0, ys.mean() + cy0])
-                component = int(self._labels[ys[0] + cy0, xs[0] + cx0])
+                touches.append((point, int(self._labels[ys[0] + cy0, xs[0] + cx0])))
+            for point, component in self._drop_wings(touches):
                 head = self._port_head(index, point, component, match_head)
                 ports.append(Port(index, point, component, head))
         return ports
+
+    def _drop_wings(self, touches: list[tuple[np.ndarray, int]]) -> list[tuple[np.ndarray, int]]:
+        """Ignore short strokes beside a line: the wings of an open arrowhead."""
+
+        def is_wing(point: np.ndarray, component: int) -> bool:
+            return self._areas[component] <= _WING_AREA and any(
+                self._areas[other] > _WING_AREA
+                and float(np.hypot(*(point - neighbour))) <= _WING_GAP
+                for neighbour, other in touches
+            )
+
+        return [touch for touch in touches if not is_wing(*touch)]
 
     def _port_head(
         self, index: int, point: np.ndarray, component: int, match_head: HeadMatcher
@@ -124,8 +142,19 @@ class ConnectorTracer:
 
     def explained_ports(self, straight_pairs: list[tuple[int, int]]) -> set[int]:
         """Ports that lie on a straight arrow between two boxes."""
-        explained: set[int] = set()
-        for a, b in straight_pairs:
+        return {i for a, b in straight_pairs for i in self._ports_between(a, b)}
+
+    def heads_between(self, a: int, b: int) -> tuple[float, float]:
+        """Arrowhead match at box b and at box a, read where a straight arrow meets them."""
+        best = {a: 0.0, b: 0.0}
+        for i in self._ports_between(a, b):
+            port = self.ports[i]
+            best[port.box] = max(best[port.box], port.head)
+        return best[b], best[a]
+
+    def _ports_between(self, a: int, b: int) -> set[int]:
+        between: set[int] = set()
+        if a != b:
             start, end = _center(self._boxes[a]), _center(self._boxes[b])
             direction = (end - start) / max(float(np.hypot(*(end - start))), 1e-9)
             for i, port in enumerate(self.ports):
@@ -136,8 +165,8 @@ class ConnectorTracer:
                 along = float((port.point - _center(self._boxes[port.box])) @ direction)
                 facing = along > 0 if port.box == a else along < 0
                 if away <= 6.0 and facing:
-                    explained.add(i)
-        return explained
+                    between.add(i)
+        return between
 
     def links(
         self, straight_pairs: list[tuple[int, int]]
@@ -165,7 +194,11 @@ class ConnectorTracer:
         for members in by_component.values():
             if explained.issuperset(members):
                 continue
-            heads = [i for i in members if self.ports[i].head >= HEAD_MIN]
+            # Where a line leaves a box can look a little like an arrowhead: compare with the
+            # clearest one on the same connector.
+            clearest = max(self.ports[i].head for i in members)
+            needed = max(HEAD_MIN, clearest - HEAD_SLACK)
+            heads = [i for i in members if self.ports[i].head >= needed]
             tails = [i for i in members if i not in heads]
             if not heads:
                 continue

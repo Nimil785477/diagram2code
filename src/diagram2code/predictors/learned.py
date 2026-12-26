@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from .image_evidence import image_feature_names, image_features_by_pair, load_ink_mask
 from .learned_model_artifact import LearnedEdgeScorer, LearnedModelArtifact
 from .pairwise_features import extract_pair_features, feature_names
@@ -116,11 +118,25 @@ class LearnedPredictor:
 
     def predict(self, sample: Any) -> dict[str, Any]:
         nodes = _sample_nodes(sample)
-        image_width, image_height = _sample_image_size(sample)
-
         ink = None
         if self._image_scorer is not None:
             ink = load_ink_mask(_sample_field(sample, "image_path"))
+        return {
+            "nodes": nodes,
+            "edges": self.predict_edges(nodes, ink, image_size=_sample_image_size(sample)),
+        }
+
+    def predict_edges(
+        self,
+        nodes: list[dict[str, Any]],
+        ink: np.ndarray | None,
+        *,
+        image_size: tuple[float, float] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Edges between nodes, using a mask of drawn pixels when there is one."""
+        if self._image_scorer is None:
+            ink = None
+        image_width, image_height = image_size or _sample_image_size({"nodes": nodes})
         scorer = self._scorer if ink is None else self._image_scorer
         image_features = None if ink is None else image_features_by_pair(ink, nodes)
 
@@ -133,6 +149,12 @@ class LearnedPredictor:
                 if str(src["id"]) == str(dst["id"]):
                     continue
 
+                evidence = None
+                if image_features is not None:
+                    evidence = image_features[(str(src["id"]), str(dst["id"]))]
+                    if evidence[0] == 0.0:  # nothing drawn between the two boxes
+                        continue
+
                 feats = extract_pair_features(
                     source_node=src,
                     target_node=dst,
@@ -140,8 +162,8 @@ class LearnedPredictor:
                     image_height=image_height,
                     candidate_nodes=nodes,
                 )
-                if image_features is not None:
-                    feats += image_features[(str(src["id"]), str(dst["id"]))]
+                if evidence is not None:
+                    feats += evidence
                 score = scorer.score(feats)
                 local_scores.append((score, str(src["id"]), str(dst["id"])))
 
@@ -156,11 +178,6 @@ class LearnedPredictor:
                 scored_edges.append((score, src_id, dst_id))
                 kept += 1
 
-        edges = _dedupe_edges(
+        return _dedupe_edges(
             [{"from": src_id, "to": dst_id} for _score, src_id, dst_id in scored_edges]
         )
-
-        return {
-            "nodes": nodes,
-            "edges": edges,
-        }
