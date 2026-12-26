@@ -21,9 +21,11 @@ _MIN_SIDE = 18
 _MIN_HOLE_AREA = 300
 _CORNER_TOLERANCE = 5
 _MAX_OVERSHOOT = 14
-_MIN_SOLIDITY = 0.94
+_MIN_SOLIDITY = 0.87  # the curved lid of a cylinder dents its body
 _MIN_OUTLINE_INK = 0.9
 _MAX_ASPECT = 12.0
+_MAX_SEGMENTS = 160  # longest strokes along one axis. Only cluttered photos have more
+_MAX_HOLES = 250
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ def _segments(binary: np.ndarray, horizontal: bool) -> list[_Segment]:
             x, y, w, h = y, x, h, w
         if h <= 12 and w >= _MIN_SIDE - 3:
             out.append(_Segment(int(x), int(x + w), int(y + h // 2), int(y), int(y + h)))
-    return out
+    return sorted(out, key=lambda s: s.start - s.end)[:_MAX_SEGMENTS]
 
 
 def _border_ink(binary: np.ndarray, points: np.ndarray) -> float:
@@ -207,12 +209,33 @@ def _stroke_width(binary: np.ndarray) -> int:
     return int(np.clip(round(2 * float(np.median(ridge))), 1, 12)) if ridge.size else 2
 
 
-def _shares_border(hole: _Hole, box: Box, reach: int) -> bool:
-    """True if a good part of the hole's rim runs along the outside of a box."""
-    x, y, w, h = _grow(box, reach, hole.mask.shape)
-    rim = cv2.morphologyEx(hole.mask, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
-    total = int(np.count_nonzero(rim))
-    return total > 0 and np.count_nonzero(rim[y : y + h, x : x + w]) / total > 0.08
+def _with_lid(body: Box, holes: list[_Hole], stroke: int) -> Box:
+    """The body of a cylinder together with the oval on top of it."""
+    x, y, w, h = body
+    for hole in holes:
+        lx, ly, lw, lh = hole.box
+        level = max(abs(lx - x), abs(lx + lw - x - w)) <= stroke + 3
+        if level and ly < y and lh < 0.6 * h and y - stroke - 3 <= ly + lh <= y + 0.5 * h:
+            return (min(x, lx), ly, max(w, lw), y + h - ly)
+    return body
+
+
+def _rim(hole: _Hole) -> np.ndarray:
+    """(x, y) of the pixels along the edge of a hole."""
+    x, y, w, h = hole.box
+    x0, y0 = max(x - 1, 0), max(y - 1, 0)
+    window = hole.mask[y0 : y + h + 1, x0 : x + w + 1]
+    rim = cv2.morphologyEx(window, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
+    ys, xs = np.nonzero(rim)
+    return np.stack([xs + x0, ys + y0], axis=1)
+
+
+def _shares_border(rim: np.ndarray, box: Box, reach: int) -> bool:
+    """True if a good part of the rim of a hole runs along the outside of a box."""
+    x, y, w, h = box
+    low, high = (x - reach, y - reach), (x + w + reach, y + h + reach)
+    inside = np.all((rim >= low) & (rim < high), axis=1)
+    return len(rim) > 0 and float(inside.mean()) > 0.08
 
 
 def find_node_boxes(binary: np.ndarray) -> list[Box]:
@@ -239,12 +262,16 @@ def find_node_boxes(binary: np.ndarray) -> list[Box]:
             kept.append(box)
 
     whole = [h for h in free if h.area >= _MIN_HOLE_AREA and h.solidity >= _MIN_SOLIDITY]
-    for hole in sorted(whole, key=lambda h: h.area):
-        box = _grow(hole.box, stroke // 2, binary.shape)
+    whole = sorted(whole, key=lambda h: -h.area)[:_MAX_HOLES]
+    full = {id(hole): _with_lid(hole.box, holes, stroke) for hole in whole}
+    for hole in sorted(whole, key=lambda h: (full[id(h)] == h.box, h.area)):  # cylinders first
+        box = _grow(full[id(hole)], stroke // 2, binary.shape)
         if not _plausible(box) or any(_overlap(box, other) >= 0.3 for other in kept):
             continue
         # The space between connectors is bounded by the nodes around it. A node is not.
-        if any(_shares_border(hole, other, stroke + 3) for other in kept):
+        rim, reach = _rim(hole), stroke + 3
+        beside = [k for k in kept if _overlap(_grow(k, reach, binary.shape), hole.box) > 0]
+        if any(_shares_border(rim, other, reach) for other in beside):
             continue
         kept.append(box)
     return kept

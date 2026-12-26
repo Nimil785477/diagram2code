@@ -1,0 +1,225 @@
+"""Find the nodes of a diagram whatever its size.
+
+Thin outlines break up when a picture is small, and letters look like boxes when it is large. So
+the picture is first brought to a size where nodes are about as tall as the detectors expect,
+and then read a few times. Each reading misses a few outlines, but rarely the same ones.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import cv2
+import numpy as np
+
+from diagram2code.schema import Node
+from diagram2code.vision.detect_shapes import detect_rectangles
+from diagram2code.vision.preprocess import (
+    binarize,
+    fine_ink,
+    is_paper,
+    on_blank_paper,
+    pen_strokes,
+)
+
+Box = tuple[float, float, float, float]
+
+_FIRST_LOOK = (900, 1500, 500)  # px, long side of the picture, for a first idea of node size
+_NODE_SIDES = (45, 62)  # px, short side of a typical node in the readings that count
+_SMALL_SIDE = 130  # px, the same for a reading that only looks for small start and end marks
+_MAX_SIDE = 2600  # px, largest picture to work on
+_MAX_RIM = 9  # px a solid shape may reach beyond the box found inside it
+_SAME = 0.5  # shared part of the smaller box above which two boxes are one node
+
+
+def detect_nodes(gray: np.ndarray) -> list[Node]:
+    """Nodes in a grayscale image with dark strokes on a light background."""
+    # Decided once, on the picture as it came: resizing smooths the grain of a photo away.
+    inks = (_pen,) if is_paper(gray) else (binarize, _fine)
+    gray = on_blank_paper(gray)
+    side = _typical_side(gray, inks[0])
+    if side is None:
+        return []
+    readings = [list(_read(gray, wanted / side, inks)) for wanted in _NODE_SIDES]
+    ink = fine_ink(gray)
+    # Gaps go first, or a gap could stand in for a node that lies inside it.
+    boxes = _merge(_drop_gaps(ink, [box for reading in readings for box in reading]))
+    for box in _merge(list(_read(gray, _SMALL_SIDE / side, inks))):
+        small = 0.28 * side < max(box[2:]) < 0.75 * side and _is_round(ink, box)
+        if small and all(_shared(box, other) == 0.0 for other in boxes):
+            boxes.append(box)
+    for box in _dots(gray, _NODE_SIDES[-1] / side):
+        if all(_shared(box, other) == 0.0 for other in boxes):
+            boxes.append(box)
+    whole = [tuple(int(round(v)) for v in _to_outer_edge(ink, box)) for box in boxes]
+    return [Node(i, box) for i, box in enumerate(sorted(whole))]
+
+
+def _to_outer_edge(ink: np.ndarray, box: Box) -> Box:
+    """Boxes are found from the inside. Move the sides of solid shapes out to where they end."""
+    x, y, w, h = box
+    sides = [x, y, x + w, y + h]
+    for i in range(4):
+        across = i % 2 == 0  # left and right, else top and bottom
+        low, high = (y + 0.2 * h, y + 0.8 * h) if across else (x + 0.2 * w, x + 0.8 * w)
+        along = np.linspace(low, high, 24)
+        step = -1.0 if i < 2 else 1.0
+        for _ in range(_MAX_RIM):
+            fixed = np.full(24, sides[i] + step)
+            points = np.stack([fixed, along] if across else [along, fixed], axis=1)
+            if _inked(ink, points).mean() < 0.8:
+                break
+            sides[i] += step
+    return (sides[0], sides[1], sides[2] - sides[0], sides[3] - sides[1])
+
+
+def _dots(gray: np.ndarray, scale: float) -> Iterator[Box]:
+    """Solid round marks, the start of a state diagram. Arrowheads are smaller or not round."""
+    scale = min(scale, _MAX_SIDE / max(gray.shape), 4.0)
+    smooth = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=smooth)
+    dark = (small < 110).astype(np.uint8)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(
+        cv2.morphologyEx(dark, cv2.MORPH_OPEN, disc)
+    )
+    for x, y, w, h, area in stats[1:count]:
+        if max(w, h) <= 1.2 * min(w, h) and max(w, h) <= 48 and 0.7 < area / (w * h) < 0.88:
+            yield tuple(float(v) / scale for v in (x, y, w, h))
+
+
+def _typical_side(gray: np.ndarray, ink) -> float | None:
+    """Short side of a typical node: of the size at which found boxes cover most of the picture.
+
+    When the picture is too large or too small, only letters or a few of the boxes are found.
+    """
+    best, covered = None, 0.0
+    for long_side in _FIRST_LOOK:
+        found = _look(gray, long_side / max(gray.shape), ink)
+        found = [box for box in found if box[2] * box[3] < 0.3 * gray.size]
+        area = sum(box[2] * box[3] for box in found)
+        if area > 1.1 * covered:
+            best = float(np.median([min(box[2], box[3]) for box in found]))
+            covered = area
+    return best
+
+
+def _read(gray: np.ndarray, scale: float, inks: tuple) -> Iterator[Box]:
+    for ink in inks:
+        yield from _look(gray, scale, ink)
+
+
+def _pen(gray: np.ndarray) -> np.ndarray:
+    """Pen strokes with small gaps closed. Hand-drawn outlines rarely meet exactly."""
+    ink = pen_strokes(gray).astype(np.uint8) * 255
+    return cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+
+
+def _fine(gray: np.ndarray) -> np.ndarray:
+    return fine_ink(gray).astype(np.uint8) * 255
+
+
+def _look(gray: np.ndarray, scale: float, ink) -> list[Box]:
+    scale = min(scale, _MAX_SIDE / max(gray.shape), 4.0)
+    if abs(scale - 1.0) < 0.05:
+        scale = 1.0
+    else:
+        smooth = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=smooth)
+    return [tuple(v / scale for v in node.bbox) for node in detect_rectangles(ink(gray))]
+
+
+def _shared(a: Box, b: Box) -> float:
+    """Shared area as a fraction of the smaller box."""
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return max(w, 0.0) * max(h, 0.0) / max(min(a[2] * a[3], b[2] * b[3]), 1e-9)
+
+
+def _merge(boxes: list[Box]) -> list[Box]:
+    """One box per node: the one most readings agree on."""
+
+    def agree(a: Box, b: Box) -> bool:
+        return max(abs(p - q) for p, q in zip(a, b, strict=True)) <= 0.12 * min(a[2], a[3]) + 2
+
+    votes = [sum(agree(a, b) for b in boxes) for a in boxes]
+    order = sorted(range(len(boxes)), key=lambda i: (-votes[i], -boxes[i][2] * boxes[i][3]))
+    kept: list[Box] = []
+    for i in order:
+        if all(_shared(boxes[i], other) < _SAME for other in kept):
+            twins = [b for b in boxes if agree(boxes[i], b)]
+            kept.append(tuple(float(v) for v in np.median(np.array(twins), axis=0)))
+    return kept
+
+
+def _drop_gaps(ink: np.ndarray, boxes: list[Box]) -> list[Box]:
+    """Remove spaces between connectors, in diagrams where nodes have text in them."""
+    written = [_has_text(ink, box) for box in boxes]
+    if sum(written) < 0.4 * len(boxes) and sum(written) < 4:
+        return boxes
+    # Small circles, for a start or an end, are often left empty.
+    return [
+        box
+        for box, text in zip(boxes, written, strict=True)
+        if text or _is_round(ink, box) or _is_crossed_rectangle(ink, box)
+    ]
+
+
+def _is_crossed_rectangle(ink: np.ndarray, box: Box) -> bool:
+    """True for a full rectangle with an arrow drawn over what is in it."""
+    x, y, w, h = box
+    solid = cv2.dilate(ink.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    along = np.linspace(0.04, 0.96, 30)
+    for a, b in ((0, None), (1, None), (None, 0), (None, 1)):
+        xs = x + w * (along if a is None else np.full(30, a))
+        ys = y + h * (along if b is None else np.full(30, b))
+        if _inked(solid, np.stack([xs, ys], axis=1)).mean() < 0.9:
+            return False
+    middle = ink[int(y + 0.35 * h) : int(y + 0.65 * h) + 1, int(x + 0.35 * w) : int(x + 0.65 * w)]
+    return middle.size > 0 and bool(middle.any())
+
+
+def _has_text(ink: np.ndarray, box: Box) -> bool:
+    """True if something is drawn inside the box that does not run on to its border."""
+    x, y, w, h = (int(round(v)) for v in box)
+    window = ink[max(y, 0) : y + h + 1, max(x, 0) : x + w + 1].astype(np.uint8)
+    if window.size == 0:
+        return False
+    count, _, stats, middles = cv2.connectedComponentsWithStats(window, connectivity=8)
+    height, width = window.shape
+    edge = 0.08 * min(height, width)
+    for i in range(1, count):
+        left, top, wide, high, _area = stats[i]
+        free = min(left, top, width - left - wide, height - top - high) > edge
+        central = (
+            abs(middles[i][0] / width - 0.5) < 0.35 and abs(middles[i][1] / height - 0.5) < 0.3
+        )
+        if (
+            free
+            and central
+            and min(wide, high) >= 3
+            and max(wide, high) >= 0.05 * min(height, width)
+        ):
+            return True
+    return False
+
+
+def _is_round(ink: np.ndarray, box: Box) -> bool:
+    """True for a circle: as wide as high, drawn on all four sides, and blank in the corners."""
+    x, y, w, h = box
+    if max(w, h) > 1.25 * min(w, h):
+        return False
+    angles = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    around = np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    middle, half = np.array([x + w / 2, y + h / 2]), np.array([w, h]) / 2
+    solid = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    on_circle = _inked(solid, middle + around * half)
+    diagonal = np.array([[-1, -1], [-1, 1], [1, -1], [1, 1]]) * 0.92
+    in_corners = _inked(ink, middle + diagonal * half)
+    return on_circle.mean() > 0.85 and in_corners.sum() <= 1
+
+
+def _inked(mask: np.ndarray, points: np.ndarray) -> np.ndarray:
+    xs = np.clip(np.rint(points[:, 0]).astype(int), 0, mask.shape[1] - 1)
+    ys = np.clip(np.rint(points[:, 1]).astype(int), 0, mask.shape[0] - 1)
+    return mask[ys, xs]

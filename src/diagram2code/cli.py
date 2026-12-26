@@ -872,7 +872,8 @@ def main(argv=None) -> int:
 
     # pipeline imports
     from diagram2code.vision.detect_edges import detect_edges
-    from diagram2code.vision.detect_shapes import detect_rectangles, draw_nodes_on_image
+    from diagram2code.vision.detect_nodes import detect_nodes
+    from diagram2code.vision.detect_shapes import draw_nodes_on_image
 
     # Resolve export dir (for auto-label detection and dry-run reporting)
     export_dir = Path(args.export) if args.export else None
@@ -890,9 +891,9 @@ def main(argv=None) -> int:
             safe_print(f"Error: Could not read image: {in_path}")
             return 1
 
-        image_gray, image_bin = preprocess_bgr_to_bin(bgr)
+        image_gray, _ = preprocess_bgr_to_bin(bgr)
 
-        nodes = detect_rectangles(image_bin)
+        nodes = detect_nodes(image_gray)
         edges = detect_edges(image_gray, nodes, debug_path=None)
 
         labels_dict, labels_source = _resolve_labels(
@@ -954,7 +955,7 @@ def main(argv=None) -> int:
         safe_print(f"Wrote: {result.output_path}")
 
     # Step 2: nodes
-    nodes = detect_rectangles(result.image_bin)
+    nodes = detect_nodes(result.image_gray)
 
     bgr = read_image(in_path)
     if bgr is None:
