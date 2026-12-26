@@ -34,7 +34,10 @@ _RESERVED = {
 
 def to_name(label: str, taken: set[str] | None = None, fallback: str = "step") -> str:
     """A function name for a label, valid in every supported language and unique."""
-    name = re.sub(r"[^0-9a-zA-Z]+", "_", label).strip("_").lower() or fallback
+    name = (
+        re.sub(r"[^0-9a-zA-Z]+", "_", re.sub(r"['\u2019]", "", label)).strip("_").lower()
+        or fallback
+    )
     if name[0].isdigit():
         name = f"{fallback}_{name}"
     if keyword.iskeyword(name) or name in _RESERVED:
@@ -86,7 +89,12 @@ def reading_order(flow: Flow) -> list[str]:
     return order
 
 
-def from_detection(nodes: list[Any], edges: list[tuple[int, int]], labels: dict[int, str]) -> Flow:
+def from_detection(
+    nodes: list[Any],
+    edges: list[tuple[int, int]],
+    labels: dict[int, str],
+    edge_labels: dict[tuple[int, int], str] | None = None,
+) -> Flow:
     """Name and order the steps found in an image."""
     raw: Flow = {
         "nodes": [{"id": n.id, "bbox": [int(v) for v in n.bbox]} for n in nodes],
@@ -99,6 +107,9 @@ def from_detection(nodes: list[Any], edges: list[tuple[int, int]], labels: dict[
         taken = {name for name, _ in names.values()}
         names[node_id] = (to_name(label, taken), label)
 
+    def why(edge: dict[str, int]) -> str:
+        return " ".join((edge_labels or {}).get((edge["from"], edge["to"]), "").split())
+
     boxes = {n["id"]: n["bbox"] for n in raw["nodes"]}
     return {
         "nodes": [
@@ -106,7 +117,7 @@ def from_detection(nodes: list[Any], edges: list[tuple[int, int]], labels: dict[
             for node_id, (name, label) in names.items()
         ],
         "edges": [
-            {"from": names[e["from"]][0], "to": names[e["to"]][0], "label": ""}
+            {"from": names[e["from"]][0], "to": names[e["to"]][0], "label": why(e)}
             for e in raw["edges"]
         ],
     }

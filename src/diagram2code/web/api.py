@@ -10,9 +10,9 @@ import numpy as np
 
 from diagram2code.schema import Node
 from diagram2code.vision.detect_edges import detect_edges
-from diagram2code.vision.detect_shapes import detect_rectangles
-from diagram2code.vision.extract_labels import extract_node_labels
-from diagram2code.vision.preprocess import flatten_to_bgr, preprocess_bgr_to_bin
+from diagram2code.vision.detect_nodes import detect_nodes
+from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
+from diagram2code.vision.preprocess import dark_on_light, flatten_to_bgr
 
 from .flow import Flow, from_detection, place, to_name
 from .read_code import CodeError, read_code
@@ -30,40 +30,24 @@ def detect(image: bytes) -> dict[str, Any]:
     if decoded is None:
         raise RequestError("This file is not an image that can be read. Try a PNG or JPEG.")
     bgr = flatten_to_bgr(decoded)
-    gray, binary = preprocess_bgr_to_bin(bgr)
-    nodes = detect_rectangles(binary)
+    gray = dark_on_light(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+    nodes = detect_nodes(gray)
     if not nodes:
         raise RequestError("No boxes found. Use a picture where each step has a clear outline.")
     edges = detect_edges(gray, nodes)
     height, width = gray.shape
     return {
-        "flow": from_detection(nodes, edges, _labels(bgr, nodes)),
+        "flow": from_detection(
+            nodes, edges, _labels(bgr, nodes), extract_edge_labels(gray, nodes, edges)
+        ),
         "size": [int(width), int(height)],
     }
 
 
 def _labels(bgr: np.ndarray, nodes: list[Node]) -> dict[int, str]:
     """Text in the boxes, if the optional OCR extra is installed."""
-    # Read inside the outline, or its strokes come back as letters. Small text reads better big.
-    zoom = 3
-    big = cv2.resize(bgr, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
-    inner = []
-    for node in nodes:
-        x, y, w, h = node.bbox
-        margin = 5 if _is_pointed(bgr, node.bbox) else 12
-        dx, dy = max(4, w // margin), max(4, h // margin)
-        box = (x + dx, y + dy, w - 2 * dx, h - 2 * dy)
-        inner.append(Node(node.id, tuple(int(v * zoom) for v in box)))
-    found = {key: _clean(text) for key, text in extract_node_labels(big, inner).items()}
+    found = {key: _clean(text) for key, text in extract_node_labels(bgr, nodes).items()}
     return {key: text for key, text in found.items() if text}
-
-
-def _is_pointed(bgr: np.ndarray, box: tuple[int, int, int, int]) -> bool:
-    """True for a diamond: half way along its slanted sides there is a stroke."""
-    x, y, w, h = box
-    dark = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) < 128
-    spots = [(x + w * i // 4, y + h * j // 4) for i in (1, 3) for j in (1, 3)]
-    return all(dark[max(b - 3, 0) : b + 4, max(a - 3, 0) : a + 4].any() for a, b in spots)
 
 
 def _clean(text: str) -> str:
