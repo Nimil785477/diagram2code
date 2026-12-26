@@ -19,5 +19,6 @@ def test_every_non_python_file_is_declared_as_package_data() -> None:
 
     assert PACKAGE / "predictors" / "learned_model.json" in declared
     assert PACKAGE / "predictors" / "learned_image_model.json" in declared
+    assert PACKAGE / "predictors" / "arrowhead_model.json" in declared
     assert PACKAGE / "datasets" / "examples" / "minimal_v1" / "dataset.json" in declared
     assert present - declared == set()

@@ -5,14 +5,16 @@ import json
 import math
 import random
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from diagram2code.datasets.loader import load_dataset
 from diagram2code.predictors.image_evidence import (
     image_feature_names,
-    image_features_by_pair,
-    load_ink_mask,
+    load_gray,
+    read_connectors,
 )
 from diagram2code.predictors.pairwise_features import extract_pair_features, feature_names
 
@@ -168,7 +170,7 @@ def _pair_features(
     return feats
 
 
-def _orientations(nodes: list[dict[str, Any]], ink: Any) -> list[tuple[list[dict[str, Any]], Any]]:
+def _orientations(nodes: list[dict[str, Any]], gray: Any) -> list[tuple[list[dict[str, Any]], Any]]:
     """The sample in all eight flips and quarter turns, starting with the original.
 
     The generators only draw left-to-right and top-to-bottom flow. Real diagrams also run
@@ -178,7 +180,7 @@ def _orientations(nodes: list[dict[str, Any]], ink: Any) -> list[tuple[list[dict
     for transpose in (False, True):
         for flip_x in (False, True):
             for flip_y in (False, True):
-                turned = ink.T if transpose else ink
+                turned = gray.T if transpose else gray
                 height, width = turned.shape
                 turned = turned[:, ::-1] if flip_x else turned
                 turned = turned[::-1, :] if flip_y else turned
@@ -200,6 +202,30 @@ def _node_extent(nodes: list[dict[str, Any]]) -> tuple[float, float]:
     return max(right, 1.0), max(bottom, 1.0)
 
 
+def _views(
+    sample: Any, turn: int, image_features: bool
+) -> list[tuple[list[dict[str, Any]], float, float, Any]]:
+    """(nodes, width, height, image features) for a sample and, if asked, a turned copy."""
+    nodes = _sample_nodes(sample)
+    width, height = _sample_image_size(sample)
+    if not image_features:
+        return [(nodes, width, height, None)]
+    image_path = _sample_field(sample, "image_path")
+    gray = load_gray(image_path)
+    if gray is None:
+        raise ValueError(f"--image-features needs a readable image: {image_path}")
+    views = [(nodes, width, height, read_connectors(gray, nodes))]
+    if turn:
+        nodes, gray = _orientations(nodes, gray)[turn]
+        views.append((nodes, *_node_extent(nodes), read_connectors(gray, nodes)))
+    return views
+
+
+def _read(job: tuple[Any, int], image_features: bool) -> tuple[Any, list]:
+    sample, turn = job
+    return sample, _views(sample, turn, image_features)
+
+
 def build_pairwise_training_examples(
     dataset_roots: list[Path],
     *,
@@ -208,81 +234,71 @@ def build_pairwise_training_examples(
     seed: int,
     image_features: bool = False,
     turned_every: int = 0,
+    every: int = 1,
+    jobs: int = 1,
 ) -> tuple[list[list[float]], list[int]]:
+    if turned_every and not image_features:
+        raise ValueError("--turned-every needs --image-features")
     rng = random.Random(seed)
 
     X: list[list[float]] = []
     y: list[int] = []
 
+    todo = []
     for dataset_root in dataset_roots:
-        dataset = load_dataset(dataset_root)
-        samples = _resolve_split_samples(dataset, split)
-
+        samples = _resolve_split_samples(load_dataset(dataset_root), split)[::every]
         for index, sample in enumerate(samples):
-            nodes = _sample_nodes(sample)
-            edges = _sample_edges(sample)
+            turned = turned_every and index % turned_every == 0
+            todo.append((sample, 1 + (index // turned_every) % 7 if turned else 0))
 
-            width, height = _sample_image_size(sample)
-            gold_edges = {_edge_endpoints(edge) for edge in edges}
+    read = partial(_read, image_features=image_features)
+    pool = ProcessPoolExecutor(jobs) if jobs > 1 else None
+    done = pool.map(read, todo, chunksize=4) if pool else map(read, todo)
 
-            ink = None
-            if image_features:
-                image_path = _sample_field(sample, "image_path")
-                ink = load_ink_mask(image_path)
-                if ink is None:
-                    raise ValueError(f"--image-features needs a readable image: {image_path}")
+    for sample, views in done:
+        gold_edges = {_edge_endpoints(edge) for edge in _sample_edges(sample)}
 
-            views = [(nodes, ink)]
-            if turned_every and index % turned_every == 0:
-                if ink is None:
-                    raise ValueError("--turned-every needs --image-features")
-                turned = _orientations(nodes, ink)
-                views.append(turned[1 + (index // turned_every) % (len(turned) - 1)])
+        for nodes, width, height, pair_features in views:
+            positives: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            negatives: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
-            for nodes, view_ink in views:
-                if view_ink is not ink:
-                    width, height = _node_extent(nodes)
-                pair_features = (
-                    image_features_by_pair(view_ink, nodes) if view_ink is not None else None
-                )
-                positives: list[tuple[dict[str, Any], dict[str, Any]]] = []
-                negatives: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            for src in nodes:
+                for dst in nodes:
+                    if str(src["id"]) == str(dst["id"]):
+                        continue
+                    pair = (str(src["id"]), str(dst["id"]))
+                    # The predictor never scores pairs with nothing drawn between them.
+                    if pair_features is not None and pair_features[pair][0] == 0.0:
+                        continue
+                    (positives if pair in gold_edges else negatives).append((src, dst))
 
-                for src in nodes:
-                    for dst in nodes:
-                        if str(src["id"]) == str(dst["id"]):
-                            continue
-                        pair = (str(src["id"]), str(dst["id"]))
-                        if pair in gold_edges:
-                            positives.append((src, dst))
-                        else:
-                            negatives.append((src, dst))
+            for src, dst in positives:
+                X.append(_pair_features(src, dst, nodes, width, height, pair_features))
+                y.append(1)
 
-                for src, dst in positives:
-                    X.append(_pair_features(src, dst, nodes, width, height, pair_features))
-                    y.append(1)
-
-                if positives:
-                    negatives.sort(
-                        key=lambda pair: _negative_priority(
-                            source_node=pair[0],
-                            target_node=pair[1],
-                            image_width=width,
-                            image_height=height,
-                            nodes=nodes,
-                        )
+            if positives:
+                negatives.sort(
+                    key=lambda pair: _negative_priority(
+                        source_node=pair[0],
+                        target_node=pair[1],
+                        image_width=width,  # noqa: B023 - used right away
+                        image_height=height,  # noqa: B023
+                        nodes=nodes,  # noqa: B023
                     )
-                    keep_n = min(len(negatives), negative_ratio * len(positives))
-                    selected = negatives[:keep_n]
-                else:
-                    selected = []
+                )
+                keep_n = min(len(negatives), negative_ratio * len(positives))
+                selected = negatives[:keep_n]
+            else:
+                selected = []
 
-                rng.shuffle(selected)
+            rng.shuffle(selected)
 
-                for src, dst in selected:
-                    X.append(_pair_features(src, dst, nodes, width, height, pair_features))
-                    y.append(0)
+            for src, dst in selected:
+                X.append(_pair_features(src, dst, nodes, width, height, pair_features))
+                y.append(0)
 
+    if pool:
+        pool.shutdown()
     return X, y
 
 
@@ -425,6 +441,8 @@ def main() -> None:
         default=0,
         help="Also train on a flipped or turned copy of every Nth sample (0 = off).",
     )
+    parser.add_argument("--every", type=int, default=1, help="Use every Nth sample only.")
+    parser.add_argument("--jobs", type=int, default=1, help="Pictures to read at the same time.")
     parser.add_argument(
         "--out",
         default="src/diagram2code/predictors/learned_model.json",
@@ -442,6 +460,8 @@ def main() -> None:
         seed=args.seed,
         image_features=args.image_features,
         turned_every=args.turned_every,
+        every=args.every,
+        jobs=args.jobs,
     )
 
     weights, bias = train_logistic_regression(

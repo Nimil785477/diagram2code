@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+_ONE_SHADE = 0.7  # part of a drawn image that is background of one shade
+_NO_GRAIN = 0.8  # part of a drawn image where neighbouring pixels are equal
+_PAGE_LINE = 0.45  # part of the free page width a line of ruled paper covers at least
+_MIN_PAGE_LINES = 2
+_FAINT = 0.2  # darkness of a mark next to the typical stroke, below which it is background
+_PEN_SHARE = 0.8  # where to cut between printed lines and pen, 1.0 being half way
 
 
 @dataclass(frozen=True)
@@ -35,14 +43,22 @@ def read_image(path: str | Path) -> np.ndarray | None:
     return None if image is None else flatten_to_bgr(image)
 
 
+def dark_on_light(gray: np.ndarray) -> np.ndarray:
+    """Invert images that have light strokes on a dark background."""
+    return 255 - gray if float(np.median(gray)) < 110 else gray
+
+
 def preprocess_bgr_to_bin(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     Pure preprocessing: takes a BGR image array and returns (gray, bin_img).
     Does NOT write anything to disk. Safe to use in --dry-run.
     """
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    if float(np.median(gray)) < 110:  # light strokes on a dark background
-        gray = 255 - gray
+    gray = dark_on_light(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+    return gray, binarize(gray)
+
+
+def binarize(gray: np.ndarray) -> np.ndarray:
+    """White strokes on black, thickened a little so that outlines close."""
     gray_blur = cv2.GaussianBlur(gray, (5, 5), 0)
 
     # Robust to uneven lighting (phone photos)
@@ -64,9 +80,72 @@ def preprocess_bgr_to_bin(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
     # Close tiny gaps in strokes
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    bin_img = cv2.morphologyEx(bin_img, cv2.MORPH_CLOSE, kernel, iterations=1)
+    return cv2.morphologyEx(bin_img, cv2.MORPH_CLOSE, kernel, iterations=1)
 
-    return gray, bin_img
+
+def is_paper(gray: np.ndarray) -> bool:
+    """True for photos and scans. Drawing programs fill the background with even shades."""
+    counts = np.bincount(gray.ravel(), minlength=256)
+    level = int(counts.argmax())
+    if counts[max(level - 1, 0) : level + 2].sum() >= _ONE_SHADE * gray.size:
+        return False
+    around = np.ones((3, 3), np.uint8)
+    grain = cv2.subtract(cv2.dilate(gray, around), cv2.erode(gray, around))
+    return float((grain <= 1).mean()) < _NO_GRAIN
+
+
+def pen_strokes(gray: np.ndarray) -> np.ndarray:
+    """Mask of pen strokes on paper, without shadows and printed lines, which are fainter."""
+    paper = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    paper = cv2.GaussianBlur(paper, (31, 31), 0)
+    darkness = cv2.subtract(paper, gray)
+    marks = darkness[darkness > 12]
+    if marks.size == 0:
+        return np.zeros(gray.shape, dtype=bool)
+    split, _ = cv2.threshold(marks.reshape(-1, 1), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return darkness > _PEN_SHARE * split
+
+
+def page_lines(
+    ink: np.ndarray, boxes: Iterable[tuple[float, float, float, float]] = ()
+) -> np.ndarray:
+    """
+    Mask of the lines of ruled or squared paper, without strokes that cross them.
+
+    They run from one edge of the page to the other, which connectors do not.
+    """
+    outside = np.ones(ink.shape, dtype=bool)
+    for x, y, w, h in boxes:
+        outside[max(int(y), 0) : int(y + h) + 1, max(int(x), 0) : int(x + w) + 1] = False
+    found = []
+    for lines, free in ((ink, outside), (ink.T, outside.T)):
+        bare = lines & free
+        inked = bare.sum(axis=1) / np.maximum(free.sum(axis=1), 1)
+        edge = max(lines.shape[1] // 50, 4)
+        starts, ends = bare[:, :edge].any(axis=1), bare[:, -edge:].any(axis=1)
+        rows = np.flatnonzero((inked > _PAGE_LINE) & starts & ends)
+        groups = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(rows) else []
+        found.append([group for group in groups if len(group) <= 5])
+
+    mask = np.zeros(ink.shape, dtype=bool)
+    if sum(len(groups) for groups in found) < _MIN_PAGE_LINES:
+        return mask
+    for groups, lines, out in zip(found, (ink, ink.T), (mask, mask.T), strict=True):
+        for group in groups:
+            top, bottom = max(group[0] - 1, 0), min(group[-1] + 1, len(lines) - 1)
+            above, below = lines[max(top - 1, 0)], lines[min(bottom + 1, len(lines) - 1)]
+            out[top : bottom + 1] |= ~(above | below)
+    return mask & ink
+
+
+def on_blank_paper(gray: np.ndarray) -> np.ndarray:
+    """The picture without marks far fainter than its strokes, such as a printed grid."""
+    paper = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    darkness = cv2.subtract(paper, gray)
+    strokes = darkness[darkness > 40]
+    if strokes.size == 0:
+        return gray
+    return np.where(darkness < _FAINT * float(np.median(strokes)), paper, gray)
 
 
 def fine_ink(gray: np.ndarray) -> np.ndarray:
@@ -76,6 +155,8 @@ def fine_ink(gray: np.ndarray) -> np.ndarray:
     The binary image above blurs and closes strokes. That helps to find outlines, but it hides
     small arrowheads and joins neighbouring lines.
     """
+    if is_paper(gray):
+        return pen_strokes(gray)
     mask = cv2.adaptiveThreshold(
         gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 15
     )

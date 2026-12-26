@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from .image_evidence import image_feature_names, image_features_by_pair, load_ink_mask
+from .image_evidence import image_feature_names, load_gray, read_connectors
 from .learned_model_artifact import LearnedEdgeScorer, LearnedModelArtifact
 from .pairwise_features import extract_pair_features, feature_names
 
@@ -118,27 +118,27 @@ class LearnedPredictor:
 
     def predict(self, sample: Any) -> dict[str, Any]:
         nodes = _sample_nodes(sample)
-        ink = None
+        gray = None
         if self._image_scorer is not None:
-            ink = load_ink_mask(_sample_field(sample, "image_path"))
+            gray = load_gray(_sample_field(sample, "image_path"))
         return {
             "nodes": nodes,
-            "edges": self.predict_edges(nodes, ink, image_size=_sample_image_size(sample)),
+            "edges": self.predict_edges(nodes, gray, image_size=_sample_image_size(sample)),
         }
 
     def predict_edges(
         self,
         nodes: list[dict[str, Any]],
-        ink: np.ndarray | None,
+        gray: np.ndarray | None,
         *,
         image_size: tuple[float, float] | None = None,
     ) -> list[dict[str, Any]]:
-        """Edges between nodes, using a mask of drawn pixels when there is one."""
+        """Edges between nodes, read from a grayscale image (dark on light) when there is one."""
         if self._image_scorer is None:
-            ink = None
+            gray = None
         image_width, image_height = image_size or _sample_image_size({"nodes": nodes})
-        scorer = self._scorer if ink is None else self._image_scorer
-        image_features = None if ink is None else image_features_by_pair(ink, nodes)
+        scorer = self._scorer if gray is None else self._image_scorer
+        image_features = None if gray is None else read_connectors(gray, nodes)
 
         scored_edges: list[tuple[float, str, str]] = []
 
