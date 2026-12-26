@@ -10,7 +10,7 @@
   as edge evidence.
 - Node detection that works when arrows touch, enter or cross a box. Also finds diamonds, ovals and
   rounded boxes, light-on-dark images and coloured boxes with light text.
-- Open (V-shaped) arrowheads.
+- Open (V-shaped) arrowheads, thick lines, and arrows that stop short of the boxes.
 - `--image-features` and `--turned-every` options in `scripts/train_learned_edge_baseline.py`.
 - CI check that installs the built wheel and runs a benchmark from it.
 
