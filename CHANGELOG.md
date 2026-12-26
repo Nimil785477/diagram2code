@@ -8,10 +8,15 @@
   readable image use the geometry-only model.
 - Connector tracing for `learned`: elbow, shared-trunk, curved and crossing connectors now count
   as edge evidence.
+- Node detection that works when arrows touch, enter or cross a box. Also finds diamonds, ovals and
+  rounded boxes, light-on-dark images and coloured boxes with light text.
+- Open (V-shaped) arrowheads.
 - `--image-features` and `--turned-every` options in `scripts/train_learned_edge_baseline.py`.
 - CI check that installs the built wheel and runs a benchmark from it.
 
 ### Changed
+- `diagram2code image.png` and the `vision` predictor now read edges with the learned model instead
+  of the old contour heuristic. `vision` scored 0 on the generated benchmarks before.
 - `learned` is trained with some flipped and turned samples, so it handles right-to-left and
   bottom-to-top flow better. This costs about 0.01 edge F1 on the generated straight-arrow tracks.
 

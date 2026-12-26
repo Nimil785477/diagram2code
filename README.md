@@ -2,14 +2,14 @@
 
 Convert simple flowchart-style diagrams into runnable Python programs.
 
-`diagram2code` takes a diagram image (rectangular steps + arrows), detects the flow, and generates:
+`diagram2code` takes a diagram image (boxes, diamonds or ovals joined by arrows), detects the flow, and generates:
 
 - a graph representation (`graph.json`)
 - a runnable Python program (`generated_program.py`)
 - optional debug visualizations (`debug_nodes.png`, `debug_arrows.png`)
 - an optional exportable bundle (`--export`)
 
-> This project is designed for **learning, prototyping, and experimentation**, not for production-grade diagram parsing. :contentReference[oaicite:1]{index=1}
+> This project is designed for **learning, prototyping, and experimentation**, not for production-grade diagram parsing.
 
 ---
 
@@ -69,8 +69,6 @@ Then run:
 ```Powershell
 diagram2code image.png --extract-labels
 ```
-
-This matches exactly what your code already does ✔️
 
 ---
 
@@ -258,10 +256,12 @@ Requirements:
 If OCR is unavailable, the pipeline still works and labels default to empty.
 
 ## Limitations
-- The current image-to-code parser is optimized for simple rectangular flowchart steps
-- Arrow detection is heuristic-based
-- Complex curves, diagonals, or overlapping arrows may fail
-- No text extraction from inside shapes
+- Best on clean, digitally drawn flowcharts: boxes, diamonds, ovals and rounded boxes with outlines
+- Reads straight, elbow and curved arrows, with filled or open arrowheads
+- Dashed arrows, block arrows, lines without an arrowhead and arrows drawn through a third box are not read reliably
+- Connectors that overlap along the same stretch can be ambiguous
+- Text inside shapes is only read with the optional OCR extra
+- The generated program calls every step once in order. It does not yet turn decisions into `if` branches or loops
 - Not intended for UML, BPMN, or hand-drawn diagrams
 
 ## Datasets, Predictors & Benchmarks
@@ -280,9 +280,10 @@ This functionality is optional and intended for:
 
 ### Included predictors
 - `oracle` — upper bound using ground-truth graphs
+- `learned` — logistic edge scoring from reference nodes, box geometry and image evidence
 - `heuristic` — deterministic non-ML baseline
 - `naive` — weak baseline returning a single centered node and no edges
-- `vision` — legacy image-based CV pipeline
+- `vision` — nodes and edges from the image alone, as used by `diagram2code image.png`
 
 ### Benchmark metrics
 Benchmarks report:

@@ -14,11 +14,12 @@ It uses reference nodes, so it measures edge inference only, not node detection.
 
 - `line_ink`: 1 for a pair joined by a bent connector. For a straight one, the inked fraction of
   the gap between the boxes. 0 if the pair is not joined or a third box is in the way
-- `head_at_target`, `head_at_source`: match for a filled arrowhead at each end
+- `head_at_target`, `head_at_source`: match for a filled or open arrowhead at each end
 
 Straight arrows are read first. Ink they do not explain is traced from box to box by
 `connector_trace.py`, which handles elbows, shared trunks, curves and crossings.
 
+A pair with nothing drawn between its boxes never gets an edge when an image is available.
 Reference edges are never read during prediction.
 
 ## Known limits
@@ -26,7 +27,9 @@ Reference edges are never read during prediction.
 - Connectors that overlap along the same stretch can be ambiguous, even to a person.
 - Curves that merge or cross at a shallow angle are often missed.
 - Connectors drawn through a third box are not followed.
-- Arrowheads are expected to be filled and about 7 to 16 px long.
+- Arrowheads may be filled or open and should be about 7 to 16 px long. The `vision` pipeline shrinks
+  large images to that size first.
+- Dashed lines and lines without an arrowhead are not read reliably.
 
 ## Retraining
 
