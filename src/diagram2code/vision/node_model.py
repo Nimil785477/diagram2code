@@ -152,7 +152,9 @@ def candidates(gray: np.ndarray) -> np.ndarray:
     return _distinct(boxes / unit) * unit
 
 
-def views(gray: np.ndarray, boxes: np.ndarray) -> np.ndarray:
+def views(
+    gray: np.ndarray, boxes: np.ndarray, side: int = VIEW, margin: float = _MARGIN
+) -> np.ndarray:
     """What the model sees of each box: the ink in and around it, its shape and its size."""
     picture, scale = _resized(gray, _VIEW_READING)
     darkness, split = _darkness(picture)
@@ -167,13 +169,13 @@ def views(gray: np.ndarray, boxes: np.ndarray) -> np.ndarray:
         darkest = cv2.dilate(last, _square(2), anchor=(0, 0))
         levels.append(darkest[0:height:2, 0:width:2])
 
-    along = ((np.arange(VIEW) + 0.5) / VIEW * (1 + 2 * _MARGIN) - _MARGIN).astype(np.float32)
-    out = np.empty((len(boxes), INPUTS), np.float32)
+    along = ((np.arange(side) + 0.5) / side * (1 + 2 * margin) - margin).astype(np.float32)
+    out = np.empty((len(boxes), side * side + 3), np.float32)
     for i, (x, y, w, h) in enumerate(boxes * scale):
-        shrink = max(min(w, h) * (1 + 2 * _MARGIN) / VIEW, 1.0)
+        shrink = max(min(w, h) * (1 + 2 * margin) / side, 1.0)
         level = min(int(np.log2(shrink)), len(levels) - 1)
-        columns = np.tile((x + along * w) / 2**level, (VIEW, 1)).astype(np.float32)
-        rows = np.tile((y + along * h) / 2**level, (VIEW, 1)).T.astype(np.float32)
+        columns = np.tile((x + along * w) / 2**level, (side, 1)).astype(np.float32)
+        rows = np.tile((y + along * h) / 2**level, (side, 1)).T.astype(np.float32)
         out[i, :-3] = cv2.remap(levels[level], columns, rows, cv2.INTER_LINEAR).ravel()
     out[:, :-3] /= 255.0
     w, h = np.maximum(boxes[:, 2], 1e-3), np.maximum(boxes[:, 3], 1e-3)

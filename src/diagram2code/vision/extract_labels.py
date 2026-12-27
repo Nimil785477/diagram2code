@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 import cv2
@@ -12,6 +14,12 @@ from diagram2code.schema import Node
 from diagram2code.vision.preprocess import fine_ink
 
 _LETTER_HEIGHT = 34  # px, a size Tesseract reads well
+_OPPOSITE = {"yes": "no", "no": "yes"}
+_NEARLY = {
+    "yes": re.compile(r"[yv][eaocpr][scear5]|[yv]es|es|yes[a-z]"),
+    "no": re.compile(r"n[oan0ce]|[mh]o|ino|non"),
+}
+_SURE = 45  # of 100, for text beside arrows. Bits of lines are easily taken for a letter there
 
 
 def _configure_tesseract_cmd(pytesseract) -> None:
@@ -118,28 +126,37 @@ def extract_node_labels(bgr_img, nodes: list[Node]) -> dict[int, str]:
 
 
 def extract_edge_labels(
-    gray: np.ndarray, nodes: list[Node], edges: list[tuple[int, int]]
+    gray: np.ndarray,
+    nodes: list[Node],
+    edges: list[tuple[int, int]],
+    trails: dict[tuple[int, int], np.ndarray] | None = None,
 ) -> dict[tuple[int, int], str]:
     """
-    Short text beside the arrows of a decision, such as Yes and No: {(source, target): text}.
+    Text and signs beside arrows, such as Yes, 3 days or >= 10: {(source, target): text}.
 
-    `gray` has dark strokes on a light background. Returns {} if OCR is not available.
+    `gray` has dark strokes on a light background. `trails` are points along the arrows, where
+    known. The arrows are taken out of the picture first, because text often touches them.
+    Returns {} if OCR is not available.
     """
-    ways_out = Counter(source for source, _ in edges)
-    choices = [edge for edge in edges if ways_out[edge[0]] > 1]
-    if not choices:
+    if not edges:
         return {}
     boxes = {node.id: node.bbox for node in nodes}
     side = float(np.median([min(box[2:]) for box in boxes.values()]))
-    paths = {edge: _straight_path(boxes[edge[0]], boxes[edge[1]]) for edge in choices}
+    ways_out = Counter(source for source, _ in edges)
+    ways = {}
+    for edge in edges:
+        known = (trails or {}).get(edge)
+        straight = _straight_path(boxes[edge[0]], boxes[edge[1]])
+        ways[edge] = straight if known is None else known
+    if trails:
+        gray = _without_lines(gray, trails.values(), 0.45 * side)
 
     near = []
     for word in _loose_words(gray, list(boxes.values()), side):
-        x, y, w, h = word
-        middle = np.array([x + w / 2.0, y + h / 2.0])
-        for edge, path in paths.items():
-            distance = float(np.hypot(*(path - middle).T).min())
-            if distance < 0.9 * side + w / 2.0:
+        for edge, path in ways.items():
+            distance = _gap(path, word)
+            # Beside a decision text belongs to an arrow. Elsewhere it may be a remark.
+            if distance < (0.75 if ways_out[edge[0]] > 1 else 0.4) * side:
                 near.append((distance, word, edge))
 
     found: dict[tuple[int, int], str] = {}
@@ -149,17 +166,82 @@ def extract_edge_labels(
             continue
         x, y, w, h = word
         crop = gray[max(y - 3, 0) : y + h + 3, max(x - 3, 0) : x + w + 3]
-        zoom = float(np.clip(_LETTER_HEIGHT / h, 0.5, 5.0))
+        lines = max(round(h / max(0.45 * side, 1)), 1)
+        zoom = float(np.clip(_LETTER_HEIGHT * lines / h, 0.5, 5.0))
         crop = cv2.resize(crop, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
         crop = cv2.copyMakeBorder(crop, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
-        text = _read(crop, "--psm 7")
+        text = _read(crop, "--psm 6" if lines > 1 else "--psm 7", least_sure=_SURE)
         if text is None:
             return {}
         used.add(word)
-        text = " ".join(text.split()).strip("|<>_-—~=*'\"`.,:;/\\ ")
-        if sum(c.isalnum() for c in text) >= max(1, 0.6 * len(text)) and len(text) <= 24:
-            found[edge] = text
+        text = _arrow_text(text)
+        if text:
+            found[edge] = _answer(text) if ways_out[edge[0]] > 1 else text
+    for (source, target), text in list(found.items()):
+        # Next to a clear Yes, a stray letter or two on the only other way out is a No.
+        others = [e for e in edges if e[0] == source and e[1] != target]
+        known = found.get(others[0], "") if len(others) == 1 else ""
+        if known.lower() in _OPPOSITE and len(text) <= 2 and text.lower() not in _OPPOSITE:
+            answer = _OPPOSITE[known.lower()]
+            found[(source, target)] = answer.capitalize() if known[0].isupper() else answer
     return found
+
+
+def _answer(text: str) -> str:
+    """Yes or No where the reading is only a letter off."""
+    for answer, near in _NEARLY.items():
+        if near.fullmatch(text.lower()):
+            return answer.capitalize() if text[0].isupper() else answer
+    return text
+
+
+def _arrow_text(text: str) -> str:
+    """What was read beside an arrow, or nothing if it is only stray marks."""
+    text = " ".join(text.split()).strip("|_—~*'\"`“”‘’.,:;/\\ ")
+    if text in {"+", "=", "<", ">", "?", "!", "%", "#", "&"}:
+        return text
+    text = text.strip("-") if not text[:2].strip("-").isdigit() else text.rstrip("-")
+    if not any(c.isalnum() for c in text) or len(text) > 48:
+        return ""
+    letters = sum(c.isalnum() or c in "<>=!+%?&" for c in text)
+    return text if letters >= 0.6 * len(text.replace(" ", "")) else ""
+
+
+def _without_lines(gray: np.ndarray, trails: Iterable[np.ndarray], reach: float) -> np.ndarray:
+    """
+    The picture with arrows painted over in the colour of the page around them.
+
+    Around its tip, within `reach` pixels, all ink that hangs on an arrow is its head.
+    """
+    ink = fine_ink(gray).astype(np.uint8)
+    depth = cv2.distanceTransform(ink, cv2.DIST_L2, 3)
+    _, strokes = cv2.connectedComponents(ink, connectivity=8)
+    lines = np.zeros(gray.shape, np.uint8)
+    for trail in trails:
+        points = np.rint(trail).astype(np.int32)
+        inside = (points >= 0).all(axis=1) & (points < gray.shape[::-1]).all(axis=1)
+        points = points[inside]
+        if not len(points):
+            continue
+        at = (points[:, 1], points[:, 0])
+        width = max(int(round(2 * float(np.median(depth[at])))) + 2, 3)
+        cv2.polylines(lines, [points.reshape(-1, 1, 2)], False, 1, width)
+        x, y = points[-1]
+        window = np.s_[
+            max(y - int(reach), 0) : y + int(reach), max(x - int(reach), 0) : x + int(reach)
+        ]
+        mine = np.isin(strokes[window], np.setdiff1d(strokes[at], [0])).astype(np.uint8)
+        lines[window] |= cv2.dilate(mine, np.ones((3, 3), np.uint8))
+    page = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    return np.where(lines > 0, page, gray)
+
+
+def _gap(path: np.ndarray, box: tuple[int, int, int, int]) -> float:
+    """Free space between a path and the nearest side of a box."""
+    x, y, w, h = box
+    dx = np.maximum(np.maximum(x - path[:, 0], path[:, 0] - x - w), 0.0)
+    dy = np.maximum(np.maximum(y - path[:, 1], path[:, 1] - y - h), 0.0)
+    return float(np.hypot(dx, dy).min())
 
 
 def _straight_path(a: tuple[int, ...], b: tuple[int, ...]) -> np.ndarray:
@@ -187,20 +269,40 @@ def _loose_words(
     count, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     letters = np.zeros_like(ink)
     for x, y, w, h, area in stats[1:count]:
-        if 0.07 * side <= h <= 0.6 * side and w <= 0.8 * side and area >= 0.12 * w * h:
+        if max(0.045 * side, 4) <= h <= 0.6 * side and w <= 0.8 * side and area >= 0.12 * w * h:
             letters[y : y + h, x : x + w] = 1
     reach = max(3, int(0.14 * side)) | 1
     joined = cv2.morphologyEx(letters, cv2.MORPH_CLOSE, np.ones((3, reach), np.uint8))
     count, _, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
-    return [
+    words = [
         (int(x), int(y), int(w), int(h))
         for x, y, w, h, _ in stats[1:count]
-        if h >= 0.1 * side and w >= 0.8 * h and w <= 4 * side
+        if h >= max(0.06 * side, 6) and w >= 0.5 * h and w <= 5 * side
     ]
+    return _lines_together(sorted(words, key=lambda word: word[1]))
 
 
-def _read(image: np.ndarray, config: str) -> str | None:
-    """Text in an image, or None if OCR is not installed."""
+def _lines_together(words: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
+    """Join a second line of text with the one above it."""
+    joined: list[tuple[int, int, int, int]] = []
+    for x, y, w, h in words:
+        for i, (left, top, wide, high) in enumerate(joined):
+            shared = min(x + w, left + wide) - max(x, left)
+            if -0.3 * h < y - top - high < 0.7 * h and shared > 0.5 * min(w, wide):
+                right, bottom = max(x + w, left + wide), max(y + h, top + high)
+                joined[i] = (min(x, left), top, right - min(x, left), bottom - top)
+                break
+        else:
+            joined.append((x, y, w, h))
+    return joined
+
+
+def _read(image: np.ndarray, config: str, least_sure: int = 0) -> str | None:
+    """
+    Text in an image, or None if OCR is not installed.
+
+    With `least_sure`, from 0 to 100, words that are only a guess are left out.
+    """
     try:
         import pytesseract
         from pytesseract import TesseractNotFoundError
@@ -208,7 +310,11 @@ def _read(image: np.ndarray, config: str) -> str | None:
         return None
     _configure_tesseract_cmd(pytesseract)
     try:
-        return pytesseract.image_to_string(image, config=config).strip()
+        if not least_sure:
+            return pytesseract.image_to_string(image, config=config).strip()
+        found = pytesseract.image_to_data(image, config=config, output_type=pytesseract.Output.DICT)
+        words = zip(found["text"], found["conf"], strict=True)
+        return " ".join(word for word, sure in words if word.strip() and float(sure) >= least_sure)
     except TesseractNotFoundError:
         return None
     except Exception:

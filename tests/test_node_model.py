@@ -107,7 +107,8 @@ def test_filled_shapes_without_an_outline_are_nodes(fill: int) -> None:
         assert max(abs(p - q) for p, q in zip(box, expected, strict=True)) <= 5
 
 
-def test_letters_alone_are_not_nodes() -> None:
+@pytest.mark.parametrize("size", [0.8, 1.2])
+def test_letters_alone_are_not_nodes(size: float) -> None:
     img = np.full((300, 600), 255, np.uint8)
-    cv2.putText(img, "book 0 good", (60, 160), 0, 1.6, 0, 2, cv2.LINE_AA)
+    cv2.putText(img, "Order the good books", (60, 160), 0, size, 0, 2, cv2.LINE_AA)
     assert len(likely_nodes(img)) == 0

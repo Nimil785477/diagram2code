@@ -7,6 +7,7 @@ counter-examples. After each round, the ones that fooled the model are added.
 from __future__ import annotations
 
 import argparse
+import json
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -88,6 +89,19 @@ def fit(pixels, form, good, *, hidden: int, rounds: int, seed: int) -> list[np.n
     return layers
 
 
+def join(layers: list[np.ndarray], path: Path) -> list[np.ndarray]:
+    """One network that gives the average of these layers and of a saved model."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    names = ("hidden_weights", "hidden_bias", "output_weights", "output_bias")
+    old = [np.array(data[name], np.float32) for name in names]
+    return [
+        np.concatenate([old[0].T, layers[0]], axis=1),
+        np.concatenate([old[1], layers[1]]),
+        np.concatenate([old[2], layers[2]]) / 2,
+        (old[3] + layers[3]) / 2,
+    ]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dataset", dest="datasets", action="append", required=True, type=Path)
@@ -97,6 +111,7 @@ def main() -> None:
     parser.add_argument("--hidden", type=int, default=64)
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--join", type=Path, help="Average the result with this saved model.")
     parser.add_argument("--jobs", type=int, default=1, help="Pictures to read at the same time.")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -110,7 +125,8 @@ def main() -> None:
         samples += [*drawn, *rest[:: args.every]]
 
     data = collect(samples, args.jobs)
-    save(fit(*data, hidden=args.hidden, rounds=args.rounds, seed=args.seed), args.out)
+    layers = fit(*data, hidden=args.hidden, rounds=args.rounds, seed=args.seed)
+    save(join(layers, args.join) if args.join else layers, args.out)
 
 
 if __name__ == "__main__":

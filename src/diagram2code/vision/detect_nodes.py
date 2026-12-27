@@ -31,6 +31,8 @@ _SAME = 0.5  # shared part of the smaller box above which two boxes are one node
 _TWINS = 0.6  # intersection over union above which model and rules mean the same node
 _RULED_OUT = -6.0  # score below which the model is sure that something is not a node
 _CERTAIN = 4.0  # score above which it is sure that it is one
+_SPECK = 0.3  # part of the usual side of a node, below which a mark is dirt on the paper
+_ENOUGH = 12  # largest nodes to take the usual side from, or many specks would hide it
 _MOST = 0.82  # part of the nodes that model and rules must agree on
 
 
@@ -38,14 +40,17 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
     """Nodes in a grayscale image with dark strokes on a light background."""
     boxes = [tuple(float(v) for v in box) for box in likely_nodes(gray)]
     # Decided once, on the picture as it came: resizing smooths the grain of a photo away.
-    if not is_paper(gray):
+    paper = is_paper(gray)
+    if not paper:
         boxes = _agreed(gray, boxes, _outlined(gray))
     if not boxes:
         return []
-    side = float(np.median([min(box[2:]) for box in boxes]))
+    side = float(np.median(sorted((min(box[2:]) for box in boxes), reverse=True)[:_ENOUGH]))
     for box in _dots(gray, _NODE_SIDES[-1] / side):
         if all(_shared(box, other) == 0.0 for other in boxes):
             boxes.append(box)
+    if paper:
+        boxes = [box for box in boxes if min(box[2:]) > _SPECK * side]
     ink = fine_ink(gray)
     whole = [tuple(int(round(v)) for v in _to_outer_edge(ink, box)) for box in boxes]
     return [Node(i, box) for i, box in enumerate(sorted(whole))]
