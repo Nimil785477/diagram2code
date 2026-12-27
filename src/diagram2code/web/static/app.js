@@ -302,7 +302,7 @@ function route(edge, from, to, flow) {
     points[0] = endAt(from, points[0], points[1]);
     points[last] = endAt(to, points[last], points[last - 1]);
     const d = edge.kind === "curved" ? smooth(points) : `M${points.join(" L")}`;
-    return { d, at: halfway(points) };
+    return { d, at: edge.at || halfway(points) };
   }
   const others = flow.nodes.filter((n) => n !== from && n !== to);
   const runsBack = flow.edges.some((e) => e.from === to.id && e.to === from.id);
@@ -378,10 +378,17 @@ function show(flow) {
     ...flow.nodes.filter((n) => n.note).flatMap(({ bbox: [x, y, w, h] }) => [[x + w + 220, y + h]]),
     ...flow.nodes.flatMap(({ bbox: [x, y, w, h] }) => [[x, y], [x + w, y + h]]),
     ...flow.edges.flatMap((e) => e.path || []),
+    ...flow.edges.filter((e) => e.at).flatMap(({ at: [x, y] }) => [[x - 20, y], [x + 20, y]]),
   ];
   const [xs, ys] = [corners.map((p) => p[0]), corners.map((p) => p[1])];
-  const [left, right] = [Math.min(...xs) - 50, Math.max(...xs) + 50];
-  const [top, bottom] = [Math.min(...ys) - 60, Math.max(...ys) + 40];
+  let [left, right] = [Math.min(...xs) - 50, Math.max(...xs) + 50];
+  let [top, bottom] = [Math.min(...ys) - 60, Math.max(...ys) + 40];
+  if (page.picture && $("compare").checked) {
+    // All of the picture, also where nothing was found in it.
+    const [width, height] = page.picture.size;
+    [left, top] = [Math.min(left + 40, 0), Math.min(top + 50, 0)];
+    [right, bottom] = [Math.max(right - 40, width), Math.max(bottom - 30, height)];
+  }
   canvas.setAttribute("viewBox", `${left} ${top} ${right - left} ${bottom - top}`);
 
   const heights = flow.nodes.map((n) => n.bbox[3]).sort((a, b) => a - b);
@@ -861,9 +868,10 @@ $("file").addEventListener("change", () => {
 });
 $("example").addEventListener("click", async () => openPicture(await examplePicture()));
 $("language").addEventListener("change", (event) => changeLanguage(event.target.value));
-$("compare").addEventListener("change", (event) =>
-  $("diagram").classList.toggle("is-comparing", event.target.checked),
-);
+$("compare").addEventListener("change", (event) => {
+  $("diagram").classList.toggle("is-comparing", event.target.checked);
+  if (page.flow) show(page.flow);
+});
 
 /** The chart in a mermaid.live link. It is packed into the link itself, so nothing is fetched. */
 async function unpackLink(text) {
