@@ -9,8 +9,10 @@ predictor, `diagram2code image.png` and the web app use the same model on nodes 
 | File | What it is | Used when |
 | --- | --- | --- |
 | `arrowhead_model.json` | two layers, 12 hidden units, on the ink around a line end | the sample image can be decoded |
+| `arrowhead_sketch_model.json` | the same, for arrows drawn with a pen | the picture is a photo, a scan or drawn by hand |
 | `learned_image_model.json` | logistic, 28 geometry + 3 image features | the sample image can be decoded |
 | `learned_model.json` | logistic, 28 geometry features | no image, missing file, or SVG |
+| `../vision/node_model.json` | two layers, 64 hidden units, on a 24 × 24 view of a possible node | nodes are detected from the picture |
 
 All run on the CPU with NumPy only and give the same result every time.
 
@@ -21,7 +23,9 @@ All run on the CPU with NumPy only and give the same result every time.
 3. Straight lines between boxes are read directly. Other ink is traced from box to box by
    `connector_trace.py`, which handles elbows, shared trunks, curves, crossings and connectors that
    are interrupted by their own label.
-4. `arrowhead.py` scores every line end. The clearest end of a connector is the target.
+4. In hand-drawn pictures, strokes up to 7 px apart count as one connector, because the arrowhead is
+   often not attached to its line.
+5. `arrowhead.py` scores every line end. The clearest end of a connector is the target.
 
 The image features are:
 
@@ -34,15 +38,16 @@ Reference edges are never read during prediction.
 
 ## Known limits
 
-- Hand-drawn pages are read far less reliably than drawings made on a screen.
+- Hand-drawn pages are read less reliably than drawings made on a screen, above all crowded ones.
 - Connectors that overlap along the same stretch can be ambiguous, even to a person.
 - Connectors drawn through a third box are not followed.
 - Dashed lines are not read reliably. Lines without an arrowhead get a direction by chance.
 
 ## Training data
 
-The two image models are fitted on the train split of six Phase-3 datasets. They are not part of
-this repository.
+The image models are fitted on the train split of Phase-3 datasets that are not part of this
+repository. `learned_image_model.json` and `arrowhead_model.json` use the first two entries below, the
+node model and the sketch arrowhead model use all.
 
 - Generated SynthFlow and realworld-like diagrams, redrawn in seven styles by
   `scripts/build_style_dataset.py`
@@ -55,22 +60,41 @@ this repository.
     annotations converted to sequence-flow graphs
   - new drawings of cell graphs from [NAS-Bench-101](https://github.com/google-research/nasbench) by
     Chris Ying et al., ICML 2019
+- Diagram2code V7: more pages from hdBPMN, by other writers, and regions cut out of them. For the
+  sketch arrowhead model also 400 of the V7.2 redraws of these pages. CC BY 4.0, same credits as above
+- 600 sketches drawn from scratch by `scripts/build_sketch_dataset.py`
+
+Diagram2code V6 is shared under CC BY-NC-SA 3.0. It is used to measure results and never to fit a
+model, and no part of it is in this repository or in the sketches.
 
 ## Retraining
 
 ```powershell
 python scripts\build_style_dataset.py --out outputs\styles
-$sets = @("outputs\styles", "d2c-datasets\Diagram2code\phase3", "d2c-datasets\Diagram2code-V2",
+python scripts\build_sketch_dataset.py --out outputs\sketches --train 600
+$base = @("outputs\styles", "d2c-datasets\Diagram2code\phase3", "d2c-datasets\Diagram2code-V2",
   "d2c-datasets\Diagram2code-V3", "d2c-datasets\Diagram2code-V4", "d2c-datasets\Diagram2code-V5") |
   ForEach-Object { "--dataset", $_ }
+$hand = @("d2c-datasets\Diagram2code-V7", "outputs\sketches") | ForEach-Object { "--dataset", $_ }
 
-python scripts\train_arrowhead_model.py @sets --every 2 --jobs 4 `
+python scripts\train_node_model.py @base @hand --every 12 --jobs 4 `
+  --always handwriting --always capture --always paper --always sketch_000 `
+  --out src\diagram2code\vision\node_model.json
+
+python scripts\train_arrowhead_model.py @base --every 2 --jobs 4 `
   --out src\diagram2code\predictors\arrowhead_model.json
 
-python scripts\train_learned_edge_baseline.py @sets --image-features --every 4 --turned-every 8 `
+python scripts\train_arrowhead_model.py @base @hand --dataset d2c-datasets\Diagram2code-V7.2\generated `
+  --every 2 --jobs 4 --out src\diagram2code\predictors\arrowhead_sketch_model.json
+
+python scripts\train_learned_edge_baseline.py @base --image-features --every 4 --turned-every 8 `
   --epochs 25 --learning-rate 0.02 --threshold 0.45 --top-k 20 --jobs 4 `
   --out src\diagram2code\predictors\learned_image_model.json
 ```
 
-Keep this order: the edge model is fitted to what the arrowhead model reads. `--turned-every 8` adds
-a flipped or turned copy of every eighth sample.
+Keep this order: the edge model is fitted to what the arrowhead models read. `--turned-every 8` adds
+a flipped or turned copy of every eighth sample. Fitting the edge model with the hand-drawn pages as
+well gained less than 0.01 edge F1 on them and lost exact matches on digital charts, so it is not.
+
+A picture counts as drawn by hand if it has the grain of a photo or a scan, or if none of its nodes
+is a rectangle with four perfectly straight sides.

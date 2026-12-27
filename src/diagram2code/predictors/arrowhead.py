@@ -21,10 +21,11 @@ _SIDE = 9  # px either side of the line
 LENGTH = BEHIND + AHEAD
 
 
-@lru_cache(maxsize=1)
-def _model() -> list[np.ndarray]:
+@lru_cache(maxsize=2)
+def _model(by_hand: bool) -> list[np.ndarray]:
     """Hidden weights, hidden bias, output weights, output bias."""
-    data = json.loads(Path(__file__).with_name("arrowhead_model.json").read_text("utf-8"))
+    file = "arrowhead_sketch_model.json" if by_hand else "arrowhead_model.json"
+    data = json.loads(Path(__file__).with_name(file).read_text("utf-8"))
     names = ("hidden_weights", "hidden_bias", "output_weights", "output_bias")
     layers = [np.array(data[name], dtype=np.float32) for name in names]
     if layers[0].shape != (len(layers[1]), LENGTH * (_SIDE + 1)):
@@ -64,20 +65,26 @@ def depth_inside(box: tuple[float, float, float, float], point: np.ndarray) -> i
 
 
 def head_score(
-    ink: np.ndarray, point: np.ndarray, outward: np.ndarray, first: int, last: int
+    ink: np.ndarray,
+    point: np.ndarray,
+    outward: np.ndarray,
+    first: int,
+    last: int,
+    *,
+    by_hand: bool = False,
 ) -> float:
     """
     How much a line end looks like an arrowhead, from 0 to 1.
 
     `outward` points from the box along the line. The arrowhead may sit `first` to `last` px
-    further in than `point`.
+    further in than `point`. Arrowheads drawn with a pen have a model of their own.
     """
     strip = line_strip(ink, point, outward)
     if first < 0:  # beyond the strip the line is taken to go on
         strip = np.concatenate([strip, np.repeat(strip[-1:], -first, axis=0)])
     starts = REACH - np.arange(first, min(last, REACH) + 1)
     rows = starts[:, None] + np.arange(LENGTH)[None, :]
-    best = float(logit(_model(), strip[rows].reshape(len(starts), -1)).max())
+    best = float(logit(_model(by_hand), strip[rows].reshape(len(starts), -1)).max())
     return 1.0 / (1.0 + math.exp(-max(min(best, 30.0), -30.0)))
 
 

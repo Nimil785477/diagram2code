@@ -279,7 +279,7 @@ If OCR is unavailable, the pipeline still works and labels default to empty.
 - Text inside shapes is only read with the optional OCR extra
 - `generated_program.py` calls every step once in order. For code that follows decisions and loops, use the web app
 - The web app reads code written in its own style: a step is a function that takes `ctx` and returns the next step
-- Hand-drawn pages are often read wrongly. Check every arrow
+- Hand-drawn pages: most boxes are found, but about one arrow in three is wrong or missing on crowded pages. Check every arrow
 - Of Mermaid, only flowcharts are read. Colours, icons and subgraph frames are skipped
 - Not intended for UML or BPMN
 

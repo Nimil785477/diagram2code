@@ -24,6 +24,7 @@ HEAD_SHARE = 0.4  # how clear an arrowhead must be, next to the clearest on the 
 BOTH_ENDS = 0.85  # the same for a line with two ends, where one arrowhead is the rule
 FAINT_HEAD = 0.005  # below this no end of a connector looks like an arrowhead
 
+_PEN_LIFT = 7  # px between a line and its arrowhead, or two parts of a line, drawn by hand
 _WING_GAP = 10.0  # px between the line and the wings of an open arrowhead
 _WING_AREA = 40  # px of ink in one wing, at most
 _MIN_INK = 24  # px of ink in such a line, at least
@@ -72,8 +73,11 @@ def _rotate(v: np.ndarray, angle: float) -> np.ndarray:
 
 
 class ConnectorTracer:
-    def __init__(self, ink: np.ndarray, boxes: list[Box], *, read_heads: bool = True) -> None:
+    def __init__(
+        self, ink: np.ndarray, boxes: list[Box], *, read_heads: bool = True, by_hand: bool = False
+    ) -> None:
         self._read_heads = read_heads
+        self._by_hand = by_hand
         self._steps = 0
         self._boxes = boxes
         self._ink = ink
@@ -83,13 +87,17 @@ class ConnectorTracer:
             x0, y0 = max(0, round(x) - PORT_MARGIN + 1), max(0, round(y) - PORT_MARGIN + 1)
             x1, y1 = round(x + w) + PORT_MARGIN, round(y + h) + PORT_MARGIN
             outside[y0 : max(y1, 0), x0 : max(x1, 0)] = 0
-        self._outside = outside
+        joined = outside
+        if by_hand:  # an arrowhead is often not attached to its line
+            lifted = np.ones((_PEN_LIFT + 1, _PEN_LIFT + 1), np.uint8)
+            joined = cv2.morphologyEx(outside, cv2.MORPH_CLOSE, lifted)
         # Tolerate one-pixel centring errors while following a line.
-        self._wide = cv2.dilate(outside, np.ones((3, 3), np.uint8)) > 0
+        self._wide = cv2.dilate(joined, np.ones((3, 3), np.uint8)) > 0
         self._size = (width, height)
-        _, self._labels, stats, _ = cv2.connectedComponentsWithStats(outside, connectivity=8)
+        _, self._labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
         self._areas = stats[:, cv2.CC_STAT_AREA]
         self._bounds = stats[:, :4]
+        self._outside = joined
         self.ports = self._find_ports()
         self.ports += self._find_loose_ends()
 
@@ -170,7 +178,9 @@ class ConnectorTracer:
         half = np.array([w, h]) / 2.0 + 2.0
         if not (np.abs(ahead - _center(box)) <= half).all(axis=1).any():
             return None
-        head = head_score(self._ink, point, -heading, -8, 2) if self._read_heads else 0.0
+        head = 0.0
+        if self._read_heads:
+            head = head_score(self._ink, point, -heading, -8, 2, by_hand=self._by_hand)
         return Port(index, point, component, head)
 
     def _drop_wings(self, touches: list[tuple[np.ndarray, int]]) -> list[tuple[np.ndarray, int]]:
@@ -190,7 +200,8 @@ class ConnectorTracer:
             return 0.0
         # In ovals and diamonds the outline lies well inside the bounding box.
         depth = depth_inside(self._boxes[index], point)
-        return head_score(self._ink, point, self.heading(index, point, component), 0, depth)
+        heading = self.heading(index, point, component)
+        return head_score(self._ink, point, heading, 0, depth, by_hand=self._by_hand)
 
     def heading(self, index: int, point: np.ndarray, component: int) -> np.ndarray:
         """Unit direction in which a line leaves a box, read past where an arrowhead would be."""

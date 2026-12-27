@@ -20,7 +20,11 @@
 - Yes/No and other short text beside the arrows of a decision becomes the condition in the code of
   the web app.
 - Cylinders, solid start dots, connectors interrupted by their own label, squared and ruled paper.
-- `scripts/train_arrowhead_model.py` and `scripts/build_style_dataset.py`.
+- A node model (`vision/node_model.json`) that finds boxes, diamonds and ovals drawn by hand, with
+  open corners or writing that touches the outline.
+- Hand-drawn connectors whose arrowhead is not attached to the line.
+- `scripts/train_arrowhead_model.py`, `scripts/train_node_model.py`, `scripts/build_style_dataset.py`
+  and `scripts/build_sketch_dataset.py`, which draws sketches and phone photos from scratch.
 - `--image-features`, `--turned-every`, `--every` and `--jobs` options in `scripts/train_learned_edge_baseline.py`.
 - CI check that installs the built wheel and runs a benchmark from it.
 

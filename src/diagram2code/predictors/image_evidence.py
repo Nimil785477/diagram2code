@@ -14,7 +14,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from diagram2code.vision.preprocess import dark_on_light, fine_ink, page_lines, read_image
+from diagram2code.vision.preprocess import dark_on_light, fine_ink, is_paper, page_lines, read_image
 
 from .arrowhead import depth_inside, fill_hollow_heads, head_score, sample
 from .connector_trace import BOTH_ENDS, FAINT_HEAD, ConnectorTracer
@@ -30,6 +30,7 @@ _LINE_HALF_WIDTH = 2  # px tolerance either side of the straight centre line
 _NODE_SIDE = 62.0  # px, short side of a typical node once an image is at reading size
 _LINE_WIDTH = 2.6  # px, and the width of its lines
 _MAX_ENLARGE = 3.0
+_RULED = 0.98  # inked part of a row of pixels along the side of a box drawn by a program
 
 
 def image_feature_names() -> list[str]:
@@ -105,7 +106,9 @@ def _line_ink(
     return inked
 
 
-def _straight_head(ink: np.ndarray, source: dict[str, Any], target: dict[str, Any]) -> float:
+def _straight_head(
+    ink: np.ndarray, source: dict[str, Any], target: dict[str, Any], by_hand: bool
+) -> float:
     """How strongly a straight line between two box centres ends in an arrowhead at `target`."""
     start, end = _center(source), _center(target)
     length = float(np.hypot(*(end - start)))
@@ -116,7 +119,8 @@ def _straight_head(ink: np.ndarray, source: dict[str, Any], target: dict[str, An
     inside = points[_inside(points, target, _BOX_MARGIN)]
     if len(inside) == 0:
         return 0.0
-    return head_score(ink, inside[0], -direction, 0, depth_inside(_box(target), inside[0]))
+    depth = depth_inside(_box(target), inside[0])
+    return head_score(ink, inside[0], -direction, 0, depth, by_hand=by_hand)
 
 
 def extract_image_features(
@@ -124,12 +128,14 @@ def extract_image_features(
     source_node: dict[str, Any],
     target_node: dict[str, Any],
     candidate_nodes: list[dict[str, Any]],
+    *,
+    by_hand: bool = False,
 ) -> list[float]:
     """Image features for an ordered pair, in IMAGE_FEATURE_NAMES order."""
     return [
         _line_ink(ink, source_node, target_node, candidate_nodes),
-        _straight_head(ink, source_node, target_node),
-        _straight_head(ink, target_node, source_node),
+        _straight_head(ink, source_node, target_node, by_hand),
+        _straight_head(ink, target_node, source_node, by_hand),
     ]
 
 
@@ -137,7 +143,7 @@ _STRAIGHT_INK = 0.9  # line ink needed before a pair counts as joined by a strai
 
 
 def image_features_by_pair(
-    ink: np.ndarray, nodes: list[dict[str, Any]]
+    ink: np.ndarray, nodes: list[dict[str, Any]], *, by_hand: bool = False
 ) -> dict[tuple[str, str], list[float]]:
     """Image features for every ordered pair, in IMAGE_FEATURE_NAMES order.
 
@@ -160,11 +166,11 @@ def image_features_by_pair(
         for a, b in combinations(range(count), 2)
         if _line_ink(ink, nodes[a], nodes[b], nodes) >= _STRAIGHT_INK
     ]
-    tracer = ConnectorTracer(ink, boxes)
+    tracer = ConnectorTracer(ink, boxes, by_hand=by_hand)
     links, spurious = tracer.links(straight)
     joined = set(straight) - spurious
     for a, b in joined:
-        line, at_b, at_a = extract_image_features(ink, nodes[a], nodes[b], nodes)
+        line, at_b, at_a = extract_image_features(ink, nodes[a], nodes[b], nodes, by_hand=by_hand)
         # Also read where the line really meets the boxes, and trust the clearer reading.
         read_b, read_a = tracer.heads_between(a, b)
         if abs(read_b - read_a) > abs(at_b - at_a):
@@ -191,12 +197,30 @@ def read_connectors(
     """Image features for every ordered pair, read at a size where strokes look as expected."""
     if not nodes:
         return {}
+    paper = is_paper(gray)
     scale = reading_scale(gray, nodes)
     if scale != 1.0:
         smooth = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=smooth)
         nodes = [{**node, "bbox": [v * scale for v in node["bbox"]]} for node in nodes]
-    return image_features_by_pair(fine_ink(gray), nodes)
+    ink = fine_ink(gray)
+    return image_features_by_pair(ink, nodes, by_hand=paper or drawn_by_hand(ink, nodes))
+
+
+def drawn_by_hand(ink: np.ndarray, nodes: list[dict[str, Any]]) -> bool:
+    """True if no node is a rectangle with four perfectly straight sides."""
+    return not any(_is_ruled(ink, _box(node)) for node in nodes)
+
+
+def _is_ruled(ink: np.ndarray, box: tuple[float, float, float, float]) -> bool:
+    x, y, w, h = box
+    for lines, along, across in ((ink, (x, w), (y, h)), (ink.T, (y, h), (x, w))):
+        first, last = int(along[0] + 0.2 * along[1]), int(along[0] + 0.8 * along[1])
+        for side in (across[0], across[0] + across[1]):
+            strip = lines[max(int(side) - 5, 0) : int(side) + 6, max(first, 0) : last]
+            if strip.size == 0 or strip.mean(axis=1).max() < _RULED:
+                return False
+    return True
 
 
 def reading_scale(gray: np.ndarray, nodes: list[dict[str, Any]]) -> float:
