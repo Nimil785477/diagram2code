@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
+from importlib.resources import files
 
 import pytest
 
@@ -30,9 +31,25 @@ def _call(port: int, method: str, path: str, body: bytes = b"", **headers: str):
 def test_page_and_its_files_are_served(port: int) -> None:
     status, page = _call(port, "GET", "/")
     assert status == 200
-    for name in ("app.css", "app.js"):
+    for name in ("app.css", "app.js", "engine.js", "icon.svg"):
         assert name.encode() in page
-        assert _call(port, "GET", f"/{name}")[0] == 200
+    for file in (files("diagram2code.web") / "static").iterdir():
+        assert _call(port, "GET", f"/{file.name}")[0] == 200
+
+
+def test_other_pages_cannot_show_the_app_inside_themselves(port: int) -> None:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    connection.request("GET", "/")
+    headers = connection.getresponse().headers
+    connection.close()
+    assert headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize("length", ["-1", "abc", "99999999999"])
+def test_wrong_lengths_are_refused(port: int, length: str) -> None:
+    headers = {"X_Diagram2code": "1", "Content_Length": length}
+    assert _call(port, "POST", "/api/read", **headers)[0] == 413
 
 
 @pytest.mark.parametrize("path", ["/../server.py", "/static/../api.py", "/nothing.js"])

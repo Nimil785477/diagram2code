@@ -1,0 +1,158 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="52 flowchart symbols and conventions: how to recognise them, how to connect them, and how diagram2code writes them." />
+    <title>How to read a flowchart | diagram2code</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="home" href="index.html"><img src="icon.svg" alt="" width="26" height="26" />diagram2code</a>
+        <a href="guide.html" aria-current="page">Flowchart symbols</a>
+        <a href="help.html">Help</a>
+        <a href="community.html">Questions and ideas</a>
+      <a class="button button-main" href="index.html">Open the app</a>
+    </header>
+
+    <main>
+      <h1>How to read a flowchart</h1>
+      <p class="lead">
+        52 symbols and conventions, from the first box to swimlanes. Choose one to see how to recognise it, what
+        connects to it and how diagram2code writes it in code.
+      </p>
+
+      <h2 id="symbols">Find the symbol you see</h2>
+      <div class="finder">
+        <input id="search" class="search" type="search" aria-label="Search the symbols" placeholder="Search: wavy, diamond, wait, database" />
+        <span id="count" class="quiet" role="status"></span>
+      </div>
+      <div class="atlas">
+        <div id="sheet"></div>
+        <aside class="one" aria-live="polite">
+          <div id="one-picture"></div>
+          <h3 id="one-name"></h3>
+          <p id="one-meaning"></p>
+          <dl>
+            <dt>How to recognise it</dt>
+            <dd id="one-look"></dd>
+            <dt>How it is connected</dt>
+            <dd id="one-link"></dd>
+            <dt>Example</dt>
+            <dd id="one-example"></dd>
+            <dt>In the code of diagram2code</dt>
+            <dd><code id="one-code"></code></dd>
+          </dl>
+          <a id="one-open" class="button" href="index.html">Open a small chart with it</a>
+        </aside>
+      </div>
+
+      <h2 id="walk">Follow one from start to end</h2>
+      <div class="pair">
+        <div id="walk-chart" class="plate plate-tall"></div>
+        <div>
+          <p>A shop sells an item for $5. If someone orders zero or less, the chart sends them back to the input.</p>
+          <div class="buttons" role="group" aria-label="What the customer enters">
+            <button id="walk-wrong" class="button" type="button">Enter 0, then 3</button>
+            <button id="walk-right" class="button" type="button">Enter 3</button>
+          </div>
+          <p id="walk-text" class="step-text" role="status"></p>
+          <div class="buttons">
+            <button id="walk-back" class="button" type="button">Back</button>
+            <button id="walk-next" class="button button-main" type="button">Next step</button>
+          </div>
+          <p id="walk-count" class="quiet"></p>
+          <ul>
+            <li>The slanted box reads a value.</li>
+            <li>The diamond asks a question. Exactly one of its ways is taken.</li>
+            <li>The curved arrow goes back, so the question can come up again.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2 id="messy">When the drawing is messy</h2>
+      <p>A step is what happens, an arrow is what comes next. Trust the arrowheads more than the layout.</p>
+      <div class="pair">
+        <div>
+          <details open>
+            <summary>The diamond is drawn badly</summary>
+            <p>Look for four turns, a question inside and words on the ways out. A box that is only tilted has one way out and no question.</p>
+          </details>
+          <details>
+            <summary>The arrow is curved</summary>
+            <p>Follow the line to its tip. The last short stretch shows which box it enters. An arrow can also come back to the box it left.</p>
+          </details>
+          <details>
+            <summary>There is no arrowhead</summary>
+            <p>Use the other arrows, the reading direction and the words beside the line. A plain line does not mean that both directions are allowed. diagram2code assumes down, or to the right, so check these arrows.</p>
+          </details>
+          <details>
+            <summary>There are two circles with the same letter</summary>
+            <p>They are one line that was cut in two. The flow goes into one and comes out of the other.</p>
+          </details>
+        </div>
+        <div>
+          <details open>
+            <summary>Two lines cross</summary>
+            <p>A solid dot joins them. An arch keeps them apart. Without either, they usually just cross. A dark spot from a whiteboard pen is not a dot.</p>
+            <div id="crossings" class="crossings"></div>
+          </details>
+          <details>
+            <summary>Several arrows meet</summary>
+            <p>After a question, the one way that was taken simply goes on. After a fork, a join bar waits for all of them.</p>
+          </details>
+          <details>
+            <summary>A decision has three ways out</summary>
+            <p>That is fine, for example New, Paid and Other. The answers must not overlap, and one of them should catch everything else.</p>
+          </details>
+        </div>
+      </div>
+
+      <h2 id="quiz">Name that symbol</h2>
+      <p id="quiz-score" class="quiet" role="status"></p>
+      <div class="quiz">
+        <div id="quiz-picture" class="plate"></div>
+        <div>
+          <p id="quiz-clue"></p>
+          <div id="quiz-options" class="buttons"></div>
+        </div>
+      </div>
+      <p id="quiz-answer" class="quiz-answer" role="status"></p>
+      <div class="buttons">
+        <button id="quiz-next" class="button button-main" type="button">Next question</button>
+        <button id="quiz-again" class="button" type="button">New round</button>
+      </div>
+
+      <h2 id="sources">Where the symbols come from</h2>
+      <p>
+        There is no single list that everyone follows. An oval and a pill can both mean start or end, and a triangle can mean
+        storage or merging. If a chart has its own legend, the legend counts. The drawings here are our own.
+      </p>
+      <ul>
+        <li><a href="https://www.iso.org/standard/11955.html">ISO 5807:1985</a>, symbols for data and program flowcharts</li>
+        <li><a href="https://www.omg.org/spec/UML/2.5.1/">OMG UML 2.5.1</a>, for fork and join bars</li>
+        <li><a href="https://mermaid.js.org/syntax/flowchart.html">Mermaid</a>, shapes and arrows in text</li>
+        <li><a href="https://lucid.co/diagram/flowchart/symbols">Lucid</a> and <a href="https://www.rff.com/flowchart_shapes.php">RFFlow</a>, common and older shapes</li>
+      </ul>
+    </main>
+
+    <footer class="foot">
+      <span>© 2026 Kazi Samiul Islam</span>
+      <span>
+        <a href="privacy.html">Privacy</a>&ensp;
+        <a href="https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md">Licence and credits</a>&ensp;
+        <a href="https://github.com/Nimil785477/diagram2code">GitHub</a>
+      </span>
+    </footer>
+    <script src="terms.js"></script>
+    <script src="guide.js"></script>
+  </body>
+</html>

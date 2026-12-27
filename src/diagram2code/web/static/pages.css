@@ -1,0 +1,568 @@
+/* Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE. */
+/* The pages around the app: symbols, help, questions, privacy. Same ink and paper as the app. */
+
+:root {
+  --film: #e9eef2;
+  --sheet: #ffffff;
+  --ink: #16233b;
+  --soft: #55647a;
+  --rule: #c3ced8;
+  --line: #2a5da8;
+  --marker: #ffdf5e;
+  --wrong: #b42318;
+  --lettering: Bahnschrift, "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
+  --typed: "Cascadia Code", "SF Mono", Consolas, "DejaVu Sans Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  scroll-padding-top: 70px;
+}
+
+body {
+  margin: 0;
+  background: var(--film);
+  color: var(--ink);
+  font: 17px/1.55 var(--lettering);
+}
+
+a {
+  color: var(--line);
+}
+
+:focus-visible {
+  outline: 2px solid var(--line);
+  outline-offset: 2px;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--film);
+}
+
+.top .home {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin-right: auto;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.top a:not(.home, .button) {
+  color: var(--soft);
+  text-decoration: none;
+}
+
+.top a:not(.home, .button):hover {
+  text-decoration: underline;
+}
+
+.top a[aria-current="page"] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+
+main {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 40px 16px 72px;
+}
+
+main.text {
+  max-width: 1040px;
+}
+
+h1 {
+  margin: 0 0 10px;
+  font-size: clamp(32px, 5vw, 44px);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin: 56px 0 10px;
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  margin: 28px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+p,
+ul,
+ol,
+table,
+.code {
+  max-width: 72ch;
+}
+
+p {
+  margin: 0 0 14px;
+}
+
+li {
+  margin-bottom: 6px;
+}
+
+.lead {
+  max-width: 60ch;
+  color: var(--soft);
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+.quiet {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+code,
+.code {
+  font-family: var(--typed);
+  font-size: 0.86em;
+}
+
+p code,
+li code,
+td code,
+dd code {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: #dbe3ea;
+}
+
+.code {
+  overflow-x: auto;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  line-height: 1.6;
+}
+
+table {
+  width: 100%;
+  margin: 0 0 18px;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+}
+
+.button {
+  display: inline-block;
+  padding: 6px 13px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.button:disabled {
+  color: #6b7a8d;
+  cursor: default;
+}
+
+.button-main {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.button-main:disabled {
+  border-color: var(--rule);
+  background: none;
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--marker);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.search {
+  width: min(460px, 100%);
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.finder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* Drawings */
+.symbol {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.symbol .paper {
+  fill: var(--sheet);
+}
+
+.symbol .solid,
+.symbol .tip {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.symbol .dashed {
+  stroke-dasharray: 6 6;
+}
+
+.symbol .dots {
+  stroke-width: 9;
+}
+
+.symbol text {
+  fill: var(--ink);
+  stroke: none;
+  font-family: var(--lettering);
+  text-anchor: middle;
+}
+
+.symbol .is-here {
+  stroke-width: 4;
+}
+
+.symbol .paper.is-here {
+  fill: var(--marker);
+}
+
+/* The sheet of symbols, with one of them open beside it */
+.atlas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 32px;
+  align-items: start;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  border: solid var(--rule);
+  border-width: 1px 0 0 1px;
+}
+
+.tile {
+  padding: 10px 10px 8px;
+  border: solid var(--rule);
+  border-width: 0 1px 1px 0;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 14px/1.25 var(--lettering);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tile span {
+  display: block;
+  margin-top: 4px;
+}
+
+.tile:hover {
+  background: #f3f6f8;
+}
+
+.tile[aria-current="true"] {
+  background: var(--marker);
+}
+
+.one {
+  position: sticky;
+  top: 74px;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--ink);
+  background: var(--sheet);
+}
+
+.one .symbol {
+  max-width: 270px;
+  margin: 0 auto 10px;
+}
+
+.one h3 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.one dl {
+  margin: 14px 0 18px;
+}
+
+.one dt {
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.one dd {
+  margin: 0;
+}
+
+/* Two columns side by side */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 48px;
+  align-items: start;
+}
+
+.plate {
+  padding: 18px;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.plate-tall .symbol {
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.step-text {
+  min-height: 3.2em;
+  margin: 0 0 12px;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.crossings {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.crossings figure {
+  margin: 0;
+  text-align: center;
+}
+
+details {
+  max-width: 72ch;
+  border-bottom: 1px solid var(--rule);
+}
+
+summary {
+  padding: 11px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+details > :last-child {
+  margin-bottom: 16px;
+}
+
+.quiz {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 24px 36px;
+  align-items: center;
+  max-width: 860px;
+  margin-bottom: 14px;
+}
+
+.quiz .button.is-right {
+  background: var(--marker);
+  color: var(--ink);
+}
+
+.quiz-answer {
+  min-height: 3.1em;
+}
+
+/* Contents beside a long page */
+.with-contents {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 48px;
+}
+
+.contents {
+  position: sticky;
+  top: 78px;
+  align-self: start;
+}
+
+.contents a {
+  display: block;
+  padding: 4px 0;
+  color: var(--soft);
+  text-decoration: none;
+}
+
+.contents a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.with-contents h1 + .lead + h2,
+.with-contents section:first-of-type h2 {
+  margin-top: 30px;
+}
+
+/* Questions and ideas */
+.topics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 40px;
+  max-width: 900px;
+  margin: 24px 0 8px;
+}
+
+.topics > div {
+  padding: 16px 0;
+  border-top: 1px solid var(--ink);
+}
+
+.topics h3 {
+  margin: 0 0 4px;
+}
+
+.topics p {
+  color: var(--soft);
+}
+
+.posts {
+  max-width: 900px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.posts li {
+  margin: 0;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.posts a {
+  font-weight: 600;
+}
+
+.posts span {
+  display: block;
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-top: 1px solid var(--rule);
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.foot a {
+  color: inherit;
+}
+
+@media (max-width: 900px) {
+  .atlas,
+  .with-contents {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .atlas {
+    gap: 16px;
+  }
+
+  .one {
+    top: auto;
+    bottom: 0;
+    order: 2;
+    max-height: 46vh;
+    overflow: auto;
+    padding: 12px 16px;
+  }
+
+  .one .symbol {
+    float: right;
+    width: 120px;
+    margin: 0 0 4px 12px;
+  }
+
+  .contents {
+    position: static;
+    columns: 2;
+  }
+}
+
+@media (max-width: 700px) {
+  .top {
+    position: static;
+  }
+
+  .pair,
+  .quiz,
+  .topics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

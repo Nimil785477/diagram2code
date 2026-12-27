@@ -6,7 +6,7 @@ import os
 import re
 import shutil
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import cv2
@@ -24,6 +24,10 @@ _NEARLY = {
     "true": re.compile(r"[tifl]?ru[ecs]"),
     "false": re.compile(r"f[ao][l.]?[s.]?e|[ft]al[s5]e|fals"),
 }
+# Another way to read text, for where Tesseract cannot be started as a program, as in a browser:
+# (black on white image, page segmentation mode, least_sure) -> text
+read_with: Callable[[np.ndarray, int, int], str] | None = None
+
 _LETTER = (0.4, 1.3)  # width of a lone letter next to its height
 _SURE = 45  # of 100, for text beside arrows. Bits of lines are easily taken for a letter there
 
@@ -366,6 +370,8 @@ def _read(image: np.ndarray, config: str, least_sure: int = 0) -> str | None:
 
     With `least_sure`, from 0 to 100, words that are only a guess are left out.
     """
+    if read_with is not None:
+        return read_with(image, int(config.split()[-1]), least_sure)
     try:
         import pytesseract
         from pytesseract import TesseractNotFoundError

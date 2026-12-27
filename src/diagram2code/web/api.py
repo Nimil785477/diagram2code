@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 import cv2
@@ -25,6 +26,8 @@ from .look import KINDS, NODE_COLORS, SHAPES, check_color, read_node, write_arro
 from .mermaid import rename_mermaid, restyle_mermaid
 from .read_code import CodeError, read_code
 from .write_code import LANGUAGES, write_code
+
+MOST_CODE = 400_000  # characters. Longer text is not a flowchart
 
 
 class RequestError(ValueError):
@@ -185,6 +188,8 @@ def write(flow: Flow, language: str) -> dict[str, Any]:
 def read(code: str, language: str, previous: Flow | None = None) -> dict[str, Any]:
     """The flow in some code, or what stops it from being read."""
     _check_language(language)
+    if len(code) > MOST_CODE:
+        raise RequestError("This code is too long to be a flowchart.")
     try:
         return {"flow": place(read_code(code, language), previous)}
     except CodeError as error:
@@ -378,3 +383,12 @@ def _moved(flow: Flow, node_id: str, name: str) -> Flow:
 def _check_language(language: str) -> None:
     if language not in LANGUAGES:
         raise RequestError(f"Unknown language: {language}")
+
+
+CALLS: dict[str, Callable[..., dict[str, Any]]] = {
+    "write": write,
+    "read": read,
+    "rename": rename,
+    "restyle": restyle,
+    "check": check,
+}

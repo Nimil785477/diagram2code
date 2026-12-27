@@ -1,0 +1,191 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="How to use diagram2code: pictures, code, sharing, installing, and what to do when something goes wrong." />
+    <title>Help | diagram2code</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="home" href="index.html"><img src="icon.svg" alt="" width="26" height="26" />diagram2code</a>
+        <a href="guide.html">Flowchart symbols</a>
+        <a href="help.html" aria-current="page">Help</a>
+        <a href="community.html">Questions and ideas</a>
+      <a class="button button-main" href="index.html">Open the app</a>
+    </header>
+
+    <main class="text">
+      <div class="with-contents">
+        <nav class="contents" aria-label="On this page">
+          <a href="#start">Start</a>
+          <a href="#pictures">Good pictures</a>
+          <a href="#correct">Correct the diagram</a>
+          <a href="#code">Write code</a>
+          <a href="#test">Test the code</a>
+          <a href="#share">Share and export</a>
+          <a href="#install">Install it</a>
+          <a href="#problems">Problems</a>
+          <a href="#limits">What it cannot do</a>
+        </nav>
+        <div>
+          <h1>Help</h1>
+          <p class="lead">The diagram is on the left, its code is on the right. Change one, and the other follows.</p>
+
+          <section id="start">
+            <h2>Start</h2>
+            <ol>
+              <li>Press <strong>Open diagram</strong>, drop a picture on the left, or paste a screenshot. To look around first, open something under <strong>Examples</strong>.</li>
+              <li>Tick <strong>Show the original picture</strong> and compare. Arrows are missed more often than steps.</li>
+              <li>Choose Python, JavaScript or Mermaid, then copy the code or download it under <strong>Export</strong>.</li>
+            </ol>
+            <p>You can also begin with text. Type code on the right, or paste a Mermaid chart or a mermaid.live link.</p>
+          </section>
+
+          <section id="pictures">
+            <h2>Good pictures</h2>
+            <ul>
+              <li>Take the photo straight from above, with even light and no shadow of your hand.</li>
+              <li>Leave out what is not part of the chart, such as a second drawing or the edge of the table.</li>
+              <li>Draw closed boxes and clear arrowheads, and leave some space between boxes.</li>
+              <li>A screenshot is better than a photo of a screen.</li>
+            </ul>
+            <p>How well this works today, on pictures that were not used for training:</p>
+            <table>
+              <tr><th>Picture</th><th>Steps found</th><th>Arrows found</th></tr>
+              <tr><td>Drawn on a computer</td><td>99.9%</td><td>97.1%</td></tr>
+              <tr><td>Drawn by hand</td><td>89.2%</td><td>66.7%</td></tr>
+            </table>
+            <p class="quiet">These are F1 scores, which count both what is missed and what is made up. A whole chart can still contain a mistake.</p>
+          </section>
+
+          <section id="correct">
+            <h2>Correct the diagram</h2>
+            <table>
+              <tr><th>To do this</th><th>Do that</th></tr>
+              <tr><td>Rename a step</td><td>Double-click it</td></tr>
+              <tr><td>Change a shape or a colour</td><td>Click the step and use the bar below the diagram</td></tr>
+              <tr><td>Change an arrow or its words</td><td>Click the arrow</td></tr>
+              <tr><td>Point an arrow somewhere else</td><td>Change the name after <code>return</code> in the code. In Mermaid, change the line with the arrow</td></tr>
+              <tr><td>Remove an arrow</td><td>Delete it from the code</td></tr>
+              <tr><td>Add a step</td><td>Write another function, or another line in Mermaid</td></tr>
+              <tr><td>Look closer</td><td>Turn the mouse wheel, drag to move, and press Fit to see all of it again</td></tr>
+            </table>
+            <p>Mermaid is the quickest language for correcting arrows, because every arrow is one short line. Undo works with Ctrl+Z in the code.</p>
+          </section>
+
+          <section id="code">
+            <h2>Write code</h2>
+            <p>In Python and JavaScript every step is a function that returns the next step. That is how decisions and loops stay intact.</p>
+            <pre class="code">def in_stock(ctx):
+    """In stock?"""
+    if ctx.get("in_stock") == "Yes":
+        return send_parcel
+    return tell_customer  # No</pre>
+            <p>
+              Your own code goes inside the functions. <code>ctx</code> is a dictionary for the values that steps share, and
+              <code>run()</code> starts the chart. Shapes and colours are comments that begin with <code>@</code>:
+            </p>
+            <pre class="code"># @database fill=#e1d5e7
+def orders(ctx):</pre>
+            <p>The names of all shapes are on the page of <a href="guide.html">flowchart symbols</a>.</p>
+          </section>
+
+          <section id="test">
+            <h2>Test the code</h2>
+            <p>
+              <strong>Test code</strong> runs the code, answers every question in every way and compares the steps with the diagram.
+              Code that you have added to is read and compared but not run. JavaScript is run by the installed app only, and Mermaid is
+              compared, because it does not run.
+            </p>
+            <p>The test shows that the code follows the diagram on the left. It cannot know whether that diagram matches your picture.</p>
+          </section>
+
+          <section id="share">
+            <h2>Share and export</h2>
+            <ul>
+              <li><strong>Share</strong> makes a link that contains the diagram and its code. Nothing is uploaded, but everyone who has the link can read it.</li>
+              <li><strong>Export</strong> saves the code, a PNG or an SVG, copies the diagram for Markdown, or opens it in Mermaid Live Editor.</li>
+              <li><strong>History</strong> keeps your last 30 versions in this browser. Clearing the browser's data deletes them.</li>
+            </ul>
+          </section>
+
+          <section id="install">
+            <h2>Install it on your computer</h2>
+            <p>The installed app is faster, works without internet and adds a command line. You need Python 3.11, 3.12 or 3.13, and Git until version 0.2.0 is released.</p>
+            <pre class="code">pip install "diagram2code[ocr] @ git+https://github.com/Nimil785477/diagram2code.git"
+diagram2code web</pre>
+            <p>To read words in pictures, also install Tesseract:</p>
+            <table>
+              <tr><td>Windows</td><td><a href="https://github.com/UB-Mannheim/tesseract/wiki">Installer by UB Mannheim</a></td></tr>
+              <tr><td>macOS</td><td><code>brew install tesseract</code></td></tr>
+              <tr><td>Ubuntu, Debian</td><td><code>sudo apt install tesseract-ocr</code></td></tr>
+            </table>
+            <p><a href="https://github.com/Nimil785477/diagram2code/blob/main/docs/CLI.md">The command line</a> has its own page.</p>
+          </section>
+
+          <section id="problems">
+            <h2>Problems</h2>
+            <details>
+              <summary>"No boxes found"</summary>
+              <p>The steps need a visible outline or a fill. Cut the picture down to the chart, take it with more light, or draw faint lines again.</p>
+            </details>
+            <details>
+              <summary>Steps are called Step 1, Step 2</summary>
+              <p>Their words could not be read. In the installed app, check that Tesseract is installed: <code>tesseract --version</code> must answer in a new terminal. Handwriting is often not readable for it. Double-click a step to name it.</p>
+            </details>
+            <details>
+              <summary>An arrow points the wrong way or is missing</summary>
+              <p>This happens mostly in crowded drawings, and where a line has no arrowhead. Correct it in the code. If you may share the picture, <a href="community.html">send it to us</a>. These pictures help most.</p>
+            </details>
+            <details>
+              <summary>A line in the code is marked in red</summary>
+              <p>The message below the code says what is missing. The diagram shows the last version that could be read until the line is fixed.</p>
+            </details>
+            <details>
+              <summary>The website stays at "Getting ready"</summary>
+              <p>The first visit loads about 30 MB. If it does not finish, a firewall or a browser extension may block it. Update your browser, or use the installed app.</p>
+            </details>
+            <details>
+              <summary><code>diagram2code web</code> is not known</summary>
+              <p>Version 0.1.8 has no web app. Check with <code>pip show diagram2code</code> and install as shown above, in the Python environment that you use now.</p>
+            </details>
+            <details>
+              <summary>The app does not open, or shows an old page</summary>
+              <p>Look at the address in the terminal. If port 8765 is taken, another one is used. Close older terminals in which the app still runs.</p>
+            </details>
+            <p>Something else? <a href="community.html">Ask a question</a>.</p>
+          </section>
+
+          <section id="limits">
+            <h2>What it cannot do</h2>
+            <ul>
+              <li>It does not know what your steps mean. "Apply discount" becomes a function with that name, and you write what it does.</li>
+              <li>It reads code that is written in its own style, not any Python or JavaScript program.</li>
+              <li>UML and BPMN are not supported, and of Mermaid only flowcharts are.</li>
+              <li>Block arrows, and arrows that share a stretch or run through a third box, are not read reliably.</li>
+              <li>Words are read in English.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <span>© 2026 Kazi Samiul Islam</span>
+      <span>
+        <a href="privacy.html">Privacy</a>&ensp;
+        <a href="https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md">Licence and credits</a>&ensp;
+        <a href="https://github.com/Nimil785477/diagram2code">GitHub</a>
+      </span>
+    </footer>
+  </body>
+</html>

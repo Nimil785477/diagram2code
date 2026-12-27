@@ -17,6 +17,9 @@ _TYPES = {
     "html": "text/html; charset=utf-8",
     "css": "text/css; charset=utf-8",
     "js": "text/javascript; charset=utf-8",
+    "svg": "image/svg+xml",
+    "png": "image/png",
+    "jpg": "image/jpeg",
 }
 
 
@@ -41,7 +44,8 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-Diagram2code") != "1":
             self._json(403, {"error": "This request did not come from the app."})
             return
-        size = int(self.headers.get("Content-Length") or 0)
+        length = self.headers.get("Content-Length") or "0"
+        size = int(length) if length.isdecimal() else MAX_BODY + 1
         if size > MAX_BODY:
             self.close_connection = True
             self._json(413, {"error": "This file is larger than 25 MB. Use a smaller image."})
@@ -57,16 +61,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _answer(self, path: str, body: bytes) -> dict[str, Any]:
         if path == "/api/detect":
             return api.detect(body)
-        calls = {
-            "/api/write": api.write,
-            "/api/read": api.read,
-            "/api/rename": api.rename,
-            "/api/restyle": api.restyle,
-            "/api/check": api.check,
-        }
-        if path not in calls:
+        call = api.CALLS.get(path.removeprefix("/api/"))
+        if call is None:
             raise api.RequestError("Unknown request.")
-        return calls[path](**json.loads(body))
+        return call(**json.loads(body))
 
     def _is_local(self) -> bool:
         """Refuse other host names, so a web page cannot point its own name at this server."""
@@ -85,6 +83,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")  # no other page can show the app inside itself
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body)
 

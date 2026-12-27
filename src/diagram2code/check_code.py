@@ -13,6 +13,7 @@ Mermaid does not run. It is read back, and its arrows are compared with the char
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import random
 import shutil
@@ -236,6 +237,8 @@ def run_code(code: str, language: str, plans: list[Answers], steps: list[str]) -
     if language == "python":
         command = [sys.executable, "-I", "-c", _PYTHON]
     elif language == "javascript":
+        if sys.platform == "emscripten":
+            raise CannotRunError("JavaScript is run by the installed app only.")
         node = shutil.which("node")
         if node is None:
             raise CannotRunError("Install Node.js to test JavaScript.")
@@ -244,6 +247,8 @@ def run_code(code: str, language: str, plans: list[Answers], steps: list[str]) -
         raise CannotRunError(f"{language} does not run.")
     # The code counts down before every step, so it gets the same limit as the walk.
     given = json.dumps([code, [[plan, _LONGEST] for plan in plans]])
+    if sys.platform == "emscripten":
+        return _run_in_browser(given)
     with tempfile.TemporaryDirectory() as folder:
         if language == "javascript":
             script = Path(folder) / "watch.js"
@@ -262,6 +267,19 @@ def run_code(code: str, language: str, plans: list[Answers], steps: list[str]) -
         shown = next((line for line in reversed(lines) if "Error" in line), (lines or ["?"])[-1])
         raise RuntimeError(shown.strip()[:200])
     return json.loads(done.stdout)
+
+
+def _run_in_browser(given: str) -> list[list[str]]:
+    """The same for Python in a browser, where there are no processes and the page is the cage."""
+    keyboard, screen = sys.stdin, sys.stdout
+    sys.stdin, sys.stdout = io.StringIO(given), io.StringIO()
+    try:
+        exec(_PYTHON, {})
+        return json.loads(sys.stdout.getvalue())
+    except Exception as error:
+        raise RuntimeError(f"{type(error).__name__}: {error}"[:200]) from error
+    finally:
+        sys.stdin, sys.stdout = keyboard, screen
 
 
 # -- The test --------------------------------------------------------------------------------

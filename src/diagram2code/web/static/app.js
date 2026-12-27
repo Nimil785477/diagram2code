@@ -16,22 +16,7 @@ const page = {
 
 // -- Talking to the engine -------------------------------------------------------------------
 
-async function ask(name, body) {
-  const isImage = body instanceof Blob;
-  let answer;
-  try {
-    answer = await fetch(`/api/${name}`, {
-      method: "POST",
-      headers: { "X-Diagram2code": "1", "Content-Type": isImage ? "image/png" : "application/json" },
-      body: isImage ? body : JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("The app has stopped. Start it again with: diagram2code web");
-  }
-  const data = await answer.json();
-  if (!answer.ok) throw new Error(data.error);
-  return data;
-}
+const ask = engine.ask;
 
 function say(where, message, isWrong = false) {
   const note = $(where);
@@ -72,7 +57,16 @@ async function toPng(file) {
   return new Promise((done) => canvas.toBlob(done, "image/png"));
 }
 
-async function openPicture(file) {
+/** Leave the picture that was open, and everything that belongs to it. */
+function forgetPicture() {
+  if (page.picture) URL.revokeObjectURL(page.picture.url);
+  page.picture = null;
+  page.drafts = {};
+  page.here = page.styled = null;
+  view.part = null;
+}
+
+async function openPicture(file, isExample = false) {
   const turn = ++page.turn;
   say("diagram-note", "Reading the diagram…");
   try {
@@ -80,66 +74,17 @@ async function openPicture(file) {
     const found = await ask("detect", png);
     const written = await ask("write", { flow: found.flow, language: page.language });
     if (turn !== page.turn) return;
-    if (page.picture) URL.revokeObjectURL(page.picture.url);
+    lessons.finish();
+    forgetPicture();
     page.picture = { url: URL.createObjectURL(png), size: found.size };
-    page.drafts = {};
-    page.here = page.styled = null;
     setCode(written.code);
     show(written.flow);
     if (hasLook(written.flow)) say("code-note", LIMITS[page.language]);
     say("diagram-note", `${describe(written.flow)} Double-click a step to name it.`);
+    lessons.begin(png, written.flow, isExample);
   } catch (error) {
     if (turn === page.turn) say("diagram-note", error.message, true);
   }
-}
-
-/** A small order flow, drawn here and then read like any other picture. */
-function examplePicture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 640;
-  canvas.height = 620;
-  const pen = canvas.getContext("2d");
-  pen.fillStyle = "#fff";
-  pen.fillRect(0, 0, 640, 620);
-  pen.strokeStyle = pen.fillStyle = "#111";
-  pen.lineWidth = 2;
-  pen.font = "17px Arial, sans-serif";
-  pen.textAlign = "center";
-  pen.textBaseline = "middle";
-  const box = (x, y, label) => {
-    pen.strokeRect(x, y, 150, 62);
-    pen.fillText(label, x + 75, y + 31);
-  };
-  const arrow = (...points) => {
-    pen.beginPath();
-    points.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
-    pen.stroke();
-    const [[x0, y0], [x1, y1]] = points.slice(-2);
-    const angle = Math.atan2(y1 - y0, x1 - x0);
-    pen.beginPath();
-    pen.moveTo(x1, y1);
-    for (const side of [-0.5, 0.5]) {
-      pen.lineTo(x1 - 11 * Math.cos(angle + side), y1 - 11 * Math.sin(angle + side));
-    }
-    pen.fill();
-  };
-  box(245, 30, "Order received");
-  pen.beginPath();
-  [[320, 150], [410, 200], [320, 250], [230, 200]].forEach(([x, y], i) =>
-    i ? pen.lineTo(x, y) : pen.moveTo(x, y),
-  );
-  pen.closePath();
-  pen.stroke();
-  pen.fillText("In stock?", 320, 200);
-  box(60, 320, "Reorder item");
-  box(430, 320, "Pack order");
-  box(430, 470, "Ship order");
-  arrow([320, 92], [320, 150]);
-  arrow([230, 200], [135, 200], [135, 320]);
-  arrow([410, 200], [505, 200], [505, 320]);
-  arrow([505, 382], [505, 470]);
-  arrow([135, 382], [135, 501], [430, 501]);
-  return new Promise((done) => canvas.toBlob(done, "image/png"));
 }
 
 // -- Drawing the diagram ---------------------------------------------------------------------
@@ -389,7 +334,7 @@ function show(flow) {
     [left, top] = [Math.min(left + 40, 0), Math.min(top + 50, 0)];
     [right, bottom] = [Math.max(right - 40, width), Math.max(bottom - 30, height)];
   }
-  canvas.setAttribute("viewBox", `${left} ${top} ${right - left} ${bottom - top}`);
+  view.fit([left, top, right - left, bottom - top]);
 
   const heights = flow.nodes.map((n) => n.bbox[3]).sort((a, b) => a - b);
   const size = Math.max(9, Math.min(heights[heights.length >> 1] * 0.27, 40));
@@ -490,10 +435,11 @@ function show(flow) {
   canvas.toggleAttribute("hidden", false);
   $("compare-field").hidden = !page.picture;
   $("diagram").classList.remove("is-stale");
-  $("copy").disabled = $("download").disabled = $("check").disabled = false;
+  for (const id of ["copy", "check", "share", "export"]) $(id).disabled = false;
   if (focused) canvas.querySelector(`.step[data-id="${CSS.escape(focused)}"]`)?.focus();
   showStyler();
   followCaret();
+  keepVersion();
 }
 
 /** A group, a lane or a legend behind the steps, with its name. */
@@ -690,7 +636,8 @@ function setCode(code, canUndo = false) {
     input.focus();
     input.select();
     if (!document.execCommand("insertText", false, code)) input.value = code;
-    active?.focus?.();
+    if (active === document.body) input.blur();
+    else active?.focus?.();
   } else {
     input.value = code;
     input.setSelectionRange(0, 0);
@@ -730,10 +677,10 @@ function goTo(id) {
 }
 
 let waiting;
-async function readCode() {
+async function readCode(previous = page.flow) {
   const turn = ++page.turn;
   try {
-    const found = await ask("read", { code: input.value, language: page.language, previous: page.flow });
+    const found = await ask("read", { code: input.value, language: page.language, previous });
     if (turn !== page.turn) return;
     if (found.problem) {
       page.problemLine = found.problem.line;
@@ -866,7 +813,6 @@ $("file").addEventListener("change", () => {
   if ($("file").files[0]) openPicture($("file").files[0]);
   $("file").value = "";
 });
-$("example").addEventListener("click", async () => openPicture(await examplePicture()));
 $("language").addEventListener("change", (event) => changeLanguage(event.target.value));
 $("compare").addEventListener("change", (event) => {
   $("diagram").classList.toggle("is-comparing", event.target.checked);
@@ -892,10 +838,9 @@ async function openChart(text) {
     const chart = isLink(text) ? await unpackLink(text) : text;
     if (!chart) throw new Error();
     page.language = $("language").value = "mermaid";
-    page.drafts = {};
-    page.flow = page.here = page.styled = null;
-    if (page.picture) URL.revokeObjectURL(page.picture.url);
-    page.picture = null;
+    lessons.beginText();
+    forgetPicture();
+    page.flow = null;
     setCode(chart.replace(/\s+$/, "\n"), true);
     clearTimeout(waiting);
     await readCode();
@@ -934,7 +879,7 @@ input.addEventListener("input", () => {
   paint();
   page.turn++; // an answer about older code no longer counts
   clearTimeout(waiting);
-  waiting = setTimeout(readCode, 180);
+  waiting = setTimeout(() => readCode(), 180);
 });
 input.addEventListener("scroll", keepScroll);
 document.addEventListener("selectionchange", () => {
@@ -971,6 +916,7 @@ $("canvas").addEventListener("dblclick", (event) => {
   const step = event.target.closest(".step");
   if (step) startNaming(step.dataset.id);
   else if (event.target.closest(".way")) $("arrow-text").focus();
+  else view.all();
 });
 $("canvas").addEventListener("keydown", (event) => {
   const step = event.target.closest(".step");
@@ -998,14 +944,6 @@ $("copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(input.value);
   say("code-note", "Code copied.");
 });
-$("download").addEventListener("click", () => {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([input.value], { type: "text/plain" }));
-  link.download = FILES[page.language];
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-});
-
 const divider = $("divider");
 const split = (percent) =>
   $("panes").style.setProperty("--split", `${Math.min(75, Math.max(25, percent))}%`);
@@ -1017,5 +955,3 @@ divider.addEventListener("keydown", (event) => {
   const move = { ArrowLeft: -3, ArrowRight: 3 }[event.key];
   if (move) split((divider.getBoundingClientRect().left / window.innerWidth) * 100 + move);
 });
-
-paint();

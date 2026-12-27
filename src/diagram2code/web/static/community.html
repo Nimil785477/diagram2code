@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="Ask a question about diagram2code, report a picture that was read wrongly, or suggest something." />
+    <title>Questions and ideas | diagram2code</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="home" href="index.html"><img src="icon.svg" alt="" width="26" height="26" />diagram2code</a>
+        <a href="guide.html">Flowchart symbols</a>
+        <a href="help.html">Help</a>
+        <a href="community.html" aria-current="page">Questions and ideas</a>
+      <a class="button button-main" href="index.html">Open the app</a>
+    </header>
+
+    <main class="text">
+      <h1>Questions and ideas</h1>
+      <p class="lead">
+        Ask, report or suggest something, and see what others wrote. The forum is on GitHub, so everyone can read it and you need a
+        GitHub account to write.
+      </p>
+      <div class="topics">
+        <div>
+          <h3>A picture was read wrongly</h3>
+          <p>Show the picture and say what is wrong. This helps most of all.</p>
+          <a class="button" href="https://github.com/Nimil785477/diagram2code/issues/new?template=reading.yml">Show a picture</a>
+        </div>
+        <div>
+          <h3>Something does not work</h3>
+          <p>Look at <a href="help.html#problems">common problems</a> first. The answer may be there.</p>
+          <a class="button" href="https://github.com/Nimil785477/diagram2code/issues/new?template=problem.yml">Report a problem</a>
+        </div>
+        <div>
+          <h3>I have an idea</h3>
+          <p>Say what you want to do, not only what is missing.</p>
+          <a class="button" href="https://github.com/Nimil785477/diagram2code/issues/new?template=idea.yml">Suggest something</a>
+        </div>
+        <div>
+          <h3>I have a question</h3>
+          <p>Short questions are fine. Others may have the same one.</p>
+          <a class="button" href="https://github.com/Nimil785477/diagram2code/issues/new?template=question.yml">Ask a question</a>
+        </div>
+      </div>
+      <p>
+        Everything you post is used to improve diagram2code, also to train it. Post only pictures that you may share, without names,
+        addresses or secrets in them. Found a security problem? <a href="https://github.com/Nimil785477/diagram2code/security/policy">Report it privately</a> instead.
+      </p>
+
+      <h2 id="posts">What others wrote</h2>
+      <div class="finder">
+        <input id="find" class="search" type="search" aria-label="Search the posts" placeholder="Search the posts" hidden />
+        <button id="load" class="button" type="button">Show the newest posts</button>
+        <span id="posts-note" class="quiet" role="status">They are loaded from GitHub when you press the button.</span>
+      </div>
+      <ul id="post-list" class="posts"></ul>
+      <p><a href="https://github.com/Nimil785477/diagram2code/issues">All posts on GitHub</a></p>
+
+      <h2 id="next">What comes next</h2>
+      <p>
+        Hand-drawn arrows come first, because they fail most. After that, the app will point out the arrows it is unsure about, so
+        they are quick to correct. <a href="https://github.com/Nimil785477/diagram2code/blob/main/ROADMAP.md">The roadmap</a> has the details, and your posts change its order.
+      </p>
+    </main>
+
+    <footer class="foot">
+      <span>© 2026 Kazi Samiul Islam</span>
+      <span>
+        <a href="privacy.html">Privacy</a>&ensp;
+        <a href="https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md">Licence and credits</a>&ensp;
+        <a href="https://github.com/Nimil785477/diagram2code">GitHub</a>
+      </span>
+    </footer>
+    <script src="settings.js"></script>
+    <script src="community.js"></script>
+  </body>
+</html>

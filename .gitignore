@@ -41,3 +41,6 @@ debug.log
 # How the bundled models are made. Kept on the author's computer, not part of the product
 /scripts/build_*.py
 /scripts/train_*.py
+
+# Parts of the website, fetched by site/build.py
+/site/.cache/
