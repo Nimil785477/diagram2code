@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Find nodes by trying every closed shape and asking a small model which ones are nodes.
 
 Hand-drawn outlines have gaps, touch the writing in them and are crossed by arrows, so no single

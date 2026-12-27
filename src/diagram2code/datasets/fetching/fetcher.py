@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 from __future__ import annotations
 
 import hashlib
@@ -7,7 +9,7 @@ import shutil
 import sys
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.error import URLError
@@ -81,9 +83,7 @@ def fetch_dataset(
 
     ds_dir.mkdir(parents=True, exist_ok=True)
 
-    fetched_at = (
-        datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    )
+    fetched_at = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     manifest_artifacts: list[ManifestArtifact] = []
 

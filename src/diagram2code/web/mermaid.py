@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Mermaid flowcharts, as used in GitHub, GitLab and mermaid.live, to and from a flow.
 
 Only the flowchart part of Mermaid is covered. Subgraph frames, icons and borders are skipped.

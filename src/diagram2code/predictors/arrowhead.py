@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Read whether a line ends in an arrowhead.
 
 A small network, fitted to labelled line ends, is slid along the last stretch of a line and the

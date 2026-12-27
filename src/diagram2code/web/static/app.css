@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE. */
 /* Drafting film, ink and one highlighter. The highlighter always means the same thing:
    this step and this function are the same step. */
 :root {
@@ -469,6 +470,19 @@ body {
 
 .remark {
   color: #64748b;
+}
+
+.credit {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 16px;
+  border-top: 1px solid var(--rule);
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.credit a {
+  color: inherit;
 }
 
 @media (max-width: 760px) {

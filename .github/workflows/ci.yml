@@ -50,6 +50,9 @@ jobs:
           python -m build --wheel --outdir "$RUNNER_TEMP/dist"
           python -m venv "$RUNNER_TEMP/wheel-env"
           "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/dist/*.whl
+          "$RUNNER_TEMP/wheel-env/bin/pip" check
+          unzip -l "$RUNNER_TEMP"/dist/*.whl | grep -q licenses/LICENSE
+          unzip -l "$RUNNER_TEMP"/dist/*.whl | grep -q licenses/NOTICE.md
           cd "$RUNNER_TEMP"
           wheel-env/bin/python -m diagram2code dataset build synthflow --out wheel-smoke --split test --num-samples 2 --seed 0
           wheel-env/bin/python -m diagram2code benchmark --dataset wheel-smoke --split test --predictor learned

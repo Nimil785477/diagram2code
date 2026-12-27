@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """How a chart looks, written in code.
 
 Python and JavaScript have no words for shapes and colours, so they are kept in comments that do

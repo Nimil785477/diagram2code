@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Find the nodes of a diagram, printed or drawn by hand, whatever its size.
 
 A model decides what is a node. Pictures made by a program are also read with fixed rules, which

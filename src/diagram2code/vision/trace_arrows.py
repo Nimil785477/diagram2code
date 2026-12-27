@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Follow every arrow through the picture, so that it can be drawn again along the same way."""
 
 from __future__ import annotations

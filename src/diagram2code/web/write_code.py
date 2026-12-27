@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Turn a flow into code. Every step is a function that returns the next step."""
 
 from __future__ import annotations

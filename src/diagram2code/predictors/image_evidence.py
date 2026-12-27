@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Image evidence for candidate edges.
 
 Geometry alone cannot tell a left-to-right diagram from a right-to-left one. These features

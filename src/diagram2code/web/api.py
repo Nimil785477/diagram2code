@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """What the web app can ask for. Plain data in, plain data out."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
 "use strict";
 
 /* Flowchart symbols as lists of strokes. The first stroke of a symbol is its outline. */

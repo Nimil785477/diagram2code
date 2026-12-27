@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Read the colours a chart is drawn in, as `#rrggbb`.
 
 A colour is left out where the drawing uses the ordinary one: white paper, black lines and text.

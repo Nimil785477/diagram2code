@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """The flow behind both the diagram and the code.
 
 A flow is plain JSON so the same functions can serve a local server, a hosted page or a browser

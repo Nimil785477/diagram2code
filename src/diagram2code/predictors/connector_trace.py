@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Trace connectors that bend, so elbow and curved arrows count as edge evidence.
 
 A straight-line check misses any connector that turns. Here the boxes are masked out, and the

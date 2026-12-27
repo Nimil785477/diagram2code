@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 from __future__ import annotations
 
 import json
@@ -6,7 +8,7 @@ import platform
 import subprocess
 import sys
 from dataclasses import asdict, is_dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -100,7 +102,7 @@ def _now_utc_iso() -> str:
     forced = os.environ.get("DIAGRAM2CODE_BENCHMARK_TIMESTAMP_UTC")
     if forced:
         return forced
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _safe_float(x: Any) -> float:

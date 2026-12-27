@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+
 """Serve the web app on this computer only. Images and code never leave it."""
 
 from __future__ import annotations
