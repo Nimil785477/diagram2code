@@ -104,7 +104,7 @@ def _descend(layers, x, y, *, epochs: int, rng, l2=1e-4, rate=0.004) -> list[np.
     step = 0
     for epoch in range(epochs):
         for batch in np.array_split(rng.permutation(len(x)), len(x) // 256 + 1):
-            inputs = x[batch]
+            inputs = x[batch].astype(np.float32)
             raw = inputs @ layers[0] + layers[1]
             hidden = np.maximum(raw, 0.0)
             guess = 1 / (1 + np.exp(-np.clip(hidden @ layers[2] + layers[3], -30, 30)))

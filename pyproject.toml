@@ -40,6 +40,7 @@ package-dir = {"" = "src"}
 [tool.setuptools.package-data]
 diagram2code = [
     "predictors/*.json",
+    "vision/*.json",
     "datasets/examples/**/*.json",
     "datasets/examples/**/*.svg",
     "web/static/*",

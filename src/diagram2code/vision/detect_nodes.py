@@ -1,4 +1,7 @@
-"""Find the nodes of a diagram whatever its size.
+"""Find the nodes of a diagram, printed or drawn by hand, whatever its size.
+
+A model decides what is a node. Pictures made by a program are also read with fixed rules, which
+find most outlines and place them to the pixel, where the model is a little off.
 
 Thin outlines break up when a picture is small, and letters look like boxes when it is large. So
 the picture is first brought to a size where nodes are about as tall as the detectors expect,
@@ -14,13 +17,8 @@ import numpy as np
 
 from diagram2code.schema import Node
 from diagram2code.vision.detect_shapes import detect_rectangles
-from diagram2code.vision.preprocess import (
-    binarize,
-    fine_ink,
-    is_paper,
-    on_blank_paper,
-    pen_strokes,
-)
+from diagram2code.vision.node_model import likely_nodes, node_scores
+from diagram2code.vision.preprocess import binarize, fine_ink, is_paper, on_blank_paper
 
 Box = tuple[float, float, float, float]
 
@@ -30,29 +28,67 @@ _SMALL_SIDE = 130  # px, the same for a reading that only looks for small start 
 _MAX_SIDE = 2600  # px, largest picture to work on
 _MAX_RIM = 9  # px a solid shape may reach beyond the box found inside it
 _SAME = 0.5  # shared part of the smaller box above which two boxes are one node
+_TWINS = 0.6  # intersection over union above which model and rules mean the same node
+_RULED_OUT = -6.0  # score below which the model is sure that something is not a node
+_CERTAIN = 4.0  # score above which it is sure that it is one
+_MOST = 0.82  # part of the nodes that model and rules must agree on
 
 
 def detect_nodes(gray: np.ndarray) -> list[Node]:
     """Nodes in a grayscale image with dark strokes on a light background."""
+    boxes = [tuple(float(v) for v in box) for box in likely_nodes(gray)]
     # Decided once, on the picture as it came: resizing smooths the grain of a photo away.
-    inks = (_pen,) if is_paper(gray) else (binarize, _fine)
-    gray = on_blank_paper(gray)
-    side = _typical_side(gray, inks[0])
-    if side is None:
+    if not is_paper(gray):
+        boxes = _agreed(gray, boxes, _outlined(gray))
+    if not boxes:
         return []
-    readings = [list(_read(gray, wanted / side, inks)) for wanted in _NODE_SIDES]
-    ink = fine_ink(gray)
-    # Gaps go first, or a gap could stand in for a node that lies inside it.
-    boxes = _merge(_drop_gaps(ink, [box for reading in readings for box in reading]))
-    for box in _merge(list(_read(gray, _SMALL_SIDE / side, inks))):
-        small = 0.28 * side < max(box[2:]) < 0.75 * side and _is_round(ink, box)
-        if small and all(_shared(box, other) == 0.0 for other in boxes):
-            boxes.append(box)
+    side = float(np.median([min(box[2:]) for box in boxes]))
     for box in _dots(gray, _NODE_SIDES[-1] / side):
         if all(_shared(box, other) == 0.0 for other in boxes):
             boxes.append(box)
+    ink = fine_ink(gray)
     whole = [tuple(int(round(v)) for v in _to_outer_edge(ink, box)) for box in boxes]
     return [Node(i, box) for i, box in enumerate(sorted(whole))]
+
+
+def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Box]:
+    """The nodes the model sees, where the rules put them.
+
+    On a chart with even outlines the two agree on almost every node, and then the rules are
+    trusted with the rest. On a clean scan of a sketch they do not, and only the model counts.
+    """
+    placed, alone = [], []
+    for box in likely:
+        same = max(outlined, key=lambda other: _overlap(box, other), default=box)
+        if same is not box and _overlap(box, same) > _TWINS:
+            placed.append(same)
+        else:
+            alone.append(box)
+    missed = [box for box in outlined if all(_shared(box, other) < 0.2 for other in placed)]
+    if len(placed) < _MOST * max(len(likely), len(placed) + len(missed)):
+        return likely
+    for boxes, least in ((alone, _CERTAIN), (missed, _RULED_OUT)):
+        for box, score in zip(boxes, node_scores(gray, boxes), strict=True):
+            if score > least and all(_shared(box, other) < 0.2 for other in placed):
+                placed.append(box)
+    return placed
+
+
+def _outlined(gray: np.ndarray) -> list[Box]:
+    """Nodes with an even outline, found by rules."""
+    gray = on_blank_paper(gray)
+    side = _typical_side(gray, binarize)
+    if side is None:
+        return []
+    found = [box for wanted in _NODE_SIDES for box in _read(gray, wanted / side)]
+    ink = fine_ink(gray)
+    # Gaps go first, or a gap could stand in for a node that lies inside it.
+    boxes = _merge(_drop_gaps(ink, found))
+    for box in _merge(list(_read(gray, _SMALL_SIDE / side))):
+        small = 0.28 * side < max(box[2:]) < 0.75 * side and _is_round(ink, box)
+        if small and all(_shared(box, other) == 0.0 for other in boxes):
+            boxes.append(box)
+    return boxes
 
 
 def _to_outer_edge(ink: np.ndarray, box: Box) -> Box:
@@ -104,15 +140,9 @@ def _typical_side(gray: np.ndarray, ink) -> float | None:
     return best
 
 
-def _read(gray: np.ndarray, scale: float, inks: tuple) -> Iterator[Box]:
-    for ink in inks:
+def _read(gray: np.ndarray, scale: float) -> Iterator[Box]:
+    for ink in (binarize, _fine):
         yield from _look(gray, scale, ink)
-
-
-def _pen(gray: np.ndarray) -> np.ndarray:
-    """Pen strokes with small gaps closed. Hand-drawn outlines rarely meet exactly."""
-    ink = pen_strokes(gray).astype(np.uint8) * 255
-    return cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
 
 
 def _fine(gray: np.ndarray) -> np.ndarray:
@@ -134,6 +164,12 @@ def _shared(a: Box, b: Box) -> float:
     w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
     h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
     return max(w, 0.0) * max(h, 0.0) / max(min(a[2] * a[3], b[2] * b[3]), 1e-9)
+
+
+def _overlap(a: Box, b: Box) -> float:
+    """Intersection over union."""
+    shared = _shared(a, b) * min(a[2] * a[3], b[2] * b[3])
+    return shared / max(a[2] * a[3] + b[2] * b[3] - shared, 1e-9)
 
 
 def _merge(boxes: list[Box]) -> list[Box]:
