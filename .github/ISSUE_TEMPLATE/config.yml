@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Help
+    url: https://nimil785477.github.io/diagram2code/help.html
+    about: How everything works, and common problems with their solutions.
+  - name: Report a security problem
+    url: https://github.com/Nimil785477/diagram2code/security/policy
+    about: In private, please.

@@ -1,0 +1,42 @@
+name: A picture was read wrongly
+description: Show the picture and say what is wrong. This helps most.
+title: "Read wrongly: "
+labels: [reading]
+body:
+  - type: textarea
+    id: picture
+    attributes:
+      label: The picture
+      description: Drag it into this box. Without a picture, describe the drawing.
+  - type: textarea
+    id: words
+    attributes:
+      label: What is wrong?
+      placeholder: The arrow from "In stock?" to "Pack" is missing.
+    validations:
+      required: true
+  - type: textarea
+    id: chart
+    attributes:
+      label: What diagram2code made of it
+      description: The Mermaid code from the app. It is filled in if you come from there.
+      render: text
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of picture is it?
+      options: [Screenshot or drawn on a computer, Photo of paper, Photo of a whiteboard, Scan, Something else]
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "From `diagram2code --version`, or write: website"
+  - type: checkboxes
+    id: share
+    attributes:
+      label: Sharing
+      options:
+        - label: >-
+            I may share this, there are no personal data or secrets in it, and diagram2code may use it to
+            improve and to train its models
+          required: true

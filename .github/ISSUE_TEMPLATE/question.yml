@@ -1,0 +1,11 @@
+name: A question
+description: Anything you want to know. Short questions are fine.
+title: "Question: "
+labels: [question]
+body:
+  - type: textarea
+    id: words
+    attributes:
+      label: Your question
+    validations:
+      required: true

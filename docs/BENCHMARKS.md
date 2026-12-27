@@ -1,5 +1,41 @@
 # Datasets, predictors and benchmarks
 
+## The numbers in the README
+
+Measured on 27 December 2026 with the code of commit
+[`5713bf4`](https://github.com/Nimil785477/diagram2code/commit/5713bf4), on the computer's processor, with the
+`vision` predictor. It sees only the picture, no boxes and no graph.
+
+| | Drawn on a computer | Drawn by hand |
+| --- | --- | --- |
+| Pictures | 435: editor charts, loops, crossings, fan-outs, research graphs, small screenshots and sketch style, 60 of each, and 15 Mermaid charts | 57 full pages from hdBPMN |
+| Split | validation | validation, by writers whose pages were not used for training |
+| Step F1 | 99.9% | 89.2% |
+| Arrow F1 | 97.1% | 66.7% |
+| Whole chart right | 73.8% | 1.8%, one page |
+
+How to read them:
+
+- A step counts if the middle of its box is close to the middle of the true one, at most 0.35 times its
+  diagonal away. An arrow counts if both of its steps and its direction are right
+- The scores are averages over pictures, so a small chart counts as much as a large one
+- Words, symbols and colours are not part of these scores
+- The validation pictures were looked at while the models were improved, so new pictures will score somewhat
+  lower. The final test pictures have not been opened. They are scored once, right before the release, and
+  the result is published here as it is
+- Many of the computer drawings were made for this project. Charts in a style that is not among them are
+  harder. On 100 new charts in the style of teaching material, 90 had every step and arrow right
+- The hand-drawn pages are BPMN models from an exercise, which are larger than most flowcharts
+
+The pictures cannot all be shared, because some belong to others. The [`benchmark`](#included-predictors)
+command measures the same scores on any dataset that follows the [contract](datasets/PHASE_3_CONTRACT.md):
+
+```powershell
+python -m diagram2code benchmark --dataset path\to\dataset --split val --predictor vision
+```
+
+## Measure it yourself
+
 Beyond image-to-code conversion, `diagram2code` includes a **dataset-backed benchmarking system** for reproducible evaluation of graph predictors.
 
 This functionality is optional and intended for:

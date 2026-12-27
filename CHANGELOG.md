@@ -37,8 +37,24 @@
   diamond at its sides.
 - Drop shadows are taken out before a picture is read.
 - CI check that installs the built wheel and runs a benchmark from it.
+- [The website](https://nimil785477.github.io/diagram2code/): the web app without installing anything. The
+  engine runs in the browser with Pyodide and a WebAssembly build of Tesseract, and pictures are not uploaded.
+- Zoom, move and full screen in the diagram. Export as PNG, SVG, code or Mermaid for Markdown. Links that
+  contain the diagram. A history of the last 30 versions, kept in the browser. Five examples.
+- Pages about flowchart symbols, with a quiz, help, questions and ideas, and privacy.
+- **Give feedback** in the app, and forms for reports, ideas and questions on GitHub.
+- [Roadmap](ROADMAP.md), [security policy](SECURITY.md), [troubleshooting](docs/TROUBLESHOOTING.md) and an
+  [index of the documentation](docs/README.md).
+- Tests on Windows and macOS in CI.
+
+### Security
+- Every page of the app has a content security policy, and other pages can no longer show the app inside
+  themselves.
+- Shared links are limited in size, and only names and numbers are taken from them.
+- Every GitHub Action is pinned to a commit, and parts of the website to a hash.
 
 ### Changed
+- [CONTRIBUTING.md](CONTRIBUTING.md) says how pictures and ideas that people post are used.
 - The licence is now the [PolyForm Shield License 1.0.0](LICENSE) instead of the MIT License. Use stays
   free, also at work. Competing products are not allowed. Copies published earlier under the MIT
   License, up to version 0.1.8, stay under it. See the [notices](NOTICE.md).

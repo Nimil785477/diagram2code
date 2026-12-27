@@ -2,6 +2,10 @@
 
 Everything the command line tool does. For most people the [web app](../README.md) is easier.
 
+> **The generated script does not branch.** `generated_program.py` calls every step once, in order. The
+> decisions and loops of the picture are in `graph.json`, but the script does not follow them. For code that
+> does, use the web app.
+
 ## Convert a picture
 
 ```bash
@@ -43,9 +47,6 @@ After a normal run with `--out outputs`:
 | `graph.json`           | Graph structure (nodes + edges)      |
 | `render_graph.py`      | Script to visualize the graph        |
 | `generated_program.py` | Generated executable Python program  |
-
-`generated_program.py` calls every step once in order. For code that follows decisions and loops, use
-the web app.
 
 ## Inspect the detected graph
 

@@ -1,32 +1,55 @@
 # diagram2code
 
-Turn a picture of a flowchart into code, and code back into a flowchart.
+**Turn a picture of a flowchart into code, and code back into a flowchart.**
+Open a photo, a scan or a screenshot. Correct the diagram, and the Python, JavaScript or Mermaid code follows.
 
 [![CI](https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml/badge.svg)](https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/diagram2code?color=2a5da8)](https://pypi.org/project/diagram2code/)
 ![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20to%203.13-2a5da8)
 [![Licence: PolyForm Shield](https://img.shields.io/badge/licence-PolyForm%20Shield-16233b)](https://github.com/Nimil785477/diagram2code/blob/main/LICENSE)
 
-![The web app: a coloured flowchart on the left and the Python code made from it on the right](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/web-app.png)
+[Try it in your browser](https://nimil785477.github.io/diagram2code/) · [Install it](#install) · [Examples](https://github.com/Nimil785477/diagram2code/blob/main/examples/README.md) ·
+[Accuracy](#accuracy) · [Help](https://nimil785477.github.io/diagram2code/help.html) · [What comes next](https://github.com/Nimil785477/diagram2code/blob/main/ROADMAP.md)
 
-Open a picture on the left and get code on the right. Change the code and the diagram follows. Change
-the diagram and the code follows.
+![An order flowchart as a picture, and beside it the app with the same diagram and its Python code](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/overview.png)
 
-[Quick start](#quick-start) · [Features](#features) · [What it reads](#what-it-reads) ·
-[Documentation](#documentation) · [Licence](#licence)
+At **In stock?**, Yes leads to Send parcel. No leads to Tell customer and back to Read basket. Both ways
+are in the code. Look at [the picture](https://github.com/Nimil785477/diagram2code/blob/main/examples/orders.png) or
+[the app in full size](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/web-app.png).
 
-## Quick start
+## Try it
 
-You need Python 3.11, 3.12 or 3.13 and Git.
+**[Open the web app](https://nimil785477.github.io/diagram2code/)** and choose something under **Examples**, or drop your own picture.
+Nothing has to be installed. The engine is loaded into your browser, about 30 MB on the first visit, and
+your pictures are not uploaded.
+
+## Install
+
+The installed app is faster, works without internet and adds a command line. You need Python 3.11, 3.12
+or 3.13.
+
+| | Version | What you get |
+| --- | --- | --- |
+| **Preview** | 0.2.0, from GitHub | The web app on your computer, and the command line |
+| **Stable** | 0.1.8, from PyPI | The command line only. It is older and reads less |
+
+**Preview.** This also needs Git:
 
 ```bash
 pip install "diagram2code[ocr] @ git+https://github.com/Nimil785477/diagram2code.git"
 diagram2code web
 ```
 
-The app opens in your browser. Press **Try an example**, or open
-[this picture](https://github.com/Nimil785477/diagram2code/blob/main/examples/orders.png).
+The app opens at `http://127.0.0.1:8765`. Press **Examples** to see it work.
 
-To read the text in a picture, also install Tesseract. Without it, steps are numbered.
+**Stable:**
+
+```bash
+pip install "diagram2code[ocr]"
+diagram2code orders.png --out outputs
+```
+
+To read the words in a picture, the installed versions need Tesseract. Without it, steps are numbered.
 
 | System | Install Tesseract |
 | --- | --- |
@@ -34,92 +57,64 @@ To read the text in a picture, also install Tesseract. Without it, steps are num
 | macOS | `brew install tesseract` |
 | Ubuntu, Debian | `sudo apt install tesseract-ocr` |
 
-The web app is not in version 0.1.8 on PyPI. It comes with version 0.2.0.
+Does something not work? See [troubleshooting](https://github.com/Nimil785477/diagram2code/blob/main/docs/TROUBLESHOOTING.md).
 
-## Features
+## What you can do with it
 
-- **Pictures to code.** Open, drop or paste a picture. Every step becomes a function that returns the
-  next step, so decisions and loops are kept
-- **Code to diagram.** Edit the code and see the diagram change while you type
-- **Three languages.** Python, JavaScript and Mermaid. Mermaid charts and mermaid.live links can be
-  pasted
-- **The look stays.** Symbols, colours, curved and square arrows, notes, groups and lanes are kept.
-  Click a step or an arrow to change it
-- **Tested code.** Press **Test code**, and the app runs the code and compares every way through it
-  with the diagram
-- **Private.** It runs on your own computer. Pictures and code are not uploaded
-- **No graphics card needed.** The models are small, run on the processor and give the same result
-  every time
+- **Picture to code.** Every step becomes a function that returns the next step, so decisions and loops
+  are kept
+- **Code to diagram.** Edit the code and the diagram changes while you type
+- **Correct it.** Lay the original picture under the diagram, rename steps, and change shapes, colours
+  and arrows
+- **Mermaid.** Paste a chart or a mermaid.live link, or turn a photo into Mermaid for your documentation
+- **Test it.** The app runs the code, answers every question in every way and compares the steps with
+  the diagram
+- **Share it.** A link contains the diagram itself. Or save a PNG, an SVG or the code
 
-| | Python | JavaScript | Mermaid |
+[52 flowchart symbols and conventions](https://nimil785477.github.io/diagram2code/guide.html) are read, kept and drawn, from decisions and
+databases to forks, notes and swimlanes.
+
+## Accuracy
+
+| Picture | Steps, F1 | Arrows, F1 | Whole chart right |
 | --- | --- | --- | --- |
-| Picture to code | Yes | Yes | Yes |
-| Code to diagram | Yes | Yes | Yes |
-| Shapes and colours | in comments | in comments | built in, some need Mermaid 11.3 |
-| Positions of steps | only in the app | only in the app | only in the app |
+| Drawn on a computer, 435 pictures | 99.9% | 97.1% | 73.8% |
+| Drawn by hand, 57 full pages | 89.2% | 66.7% | 1.8% |
 
-Python and JavaScript have no words for shapes and colours. They are kept in comments that do not
-change what the code does, and that you can edit:
+Read from the picture alone, on validation pictures that were not used for training. F1 counts both what
+is missed and what is made up. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
 
-```python
-# @data fill=#dae8fc stroke=#4a78b5
-def read_order(ctx):
-    """Read order"""
-    return check_stock  # next day @curved @dashed stroke=#b85450
-```
-
-To test code against a picture without the app:
-
-```bash
-diagram2code check chart.png --code flow.py
-```
-
-## What it reads
-
-| Picture | Steps found | Arrows found |
-| --- | --- | --- |
-| Drawn on a computer | 99.9% | 97.1% |
-| Drawn by hand | 89.2% | 66.7% |
-
-These are F1 scores on validation pictures that were not used for training, read from the picture
-alone. Symbols from decisions and databases to forks, notes and swimlanes are recognised. See
-[all symbols](https://github.com/Nimil785477/diagram2code/blob/main/docs/FLOWCHART_COVERAGE.md).
-
-Check the result, above all for pictures drawn by hand:
+So check the result, above all for drawings by hand:
 
 - About one arrow in three is wrong or missing on hand-drawn pages, and crowded pages are the hardest
 - Handwritten words are often misread, because Tesseract is made for print
-- In charts without arrowheads the direction is a guess: down, or to the right. Loops may be turned around
-- Block arrows, arrows drawn through a third box and arrows that share a stretch are not read reliably
-- The app reads code written in its own style: a step is a function that takes `ctx` and returns the
-  next step
-- Of Mermaid, only flowcharts are read. Icons are skipped
-- It is not made for UML or BPMN
+- Without arrowheads the direction is a guess: down, or to the right
+- diagram2code does not know what a step means. "Apply discount" becomes a function with that name, and
+  you write what it does
+- It reads code in its own style, and of Mermaid only flowcharts. It is not made for UML or BPMN
 
 ## Documentation
 
-- [Command line](https://github.com/Nimil785477/diagram2code/blob/main/docs/CLI.md): convert pictures without the app, use your own labels, export
-- [Flowchart symbols](https://github.com/Nimil785477/diagram2code/blob/main/docs/FLOWCHART_COVERAGE.md): what is read, kept and drawn
-- [Datasets, predictors and benchmarks](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md): measure how well pictures are read
+- [All documentation](https://github.com/Nimil785477/diagram2code/blob/main/docs/README.md), sorted by what you want to do
+- [Command line](https://github.com/Nimil785477/diagram2code/blob/main/docs/CLI.md)
 - [How the models work, with credits](https://github.com/Nimil785477/diagram2code/blob/main/docs/predictors/LEARNED.md)
-- [Changelog](https://github.com/Nimil785477/diagram2code/blob/main/CHANGELOG.md)
+- [Roadmap](https://github.com/Nimil785477/diagram2code/blob/main/ROADMAP.md) and [changelog](https://github.com/Nimil785477/diagram2code/blob/main/CHANGELOG.md)
 
-## Help and ideas
+## Feedback
 
-Report a problem or suggest something in
-[issues](https://github.com/Nimil785477/diagram2code/issues). A picture that is read wrongly helps
-most, if you may share it. Pull requests are
-[not accepted for now](https://github.com/Nimil785477/diagram2code/blob/main/CONTRIBUTING.md).
+A picture that is read wrongly helps most. [Show it, ask something or suggest an idea](https://github.com/Nimil785477/diagram2code/issues/new/choose).
+What you post is used to improve diagram2code, also to train it, so only post what you may share. Pull
+requests are [not accepted for now](https://github.com/Nimil785477/diagram2code/blob/main/CONTRIBUTING.md). Security problems have
+[a private way](https://github.com/Nimil785477/diagram2code/blob/main/SECURITY.md).
 
 ## Licence
 
 Copyright © 2026 Kazi Samiul Islam.
 
-The source is open to read, and free to use, also at work. You may not sell it, offer it as a
-service or build a competing product with it, and you may not remove the author's name. The code and diagrams you
+The source is open to read, and free to use, also at work. You may not sell it, offer it as a service or
+build a competing product with it, and you may not remove the author's name. The code and diagrams you
 make with it are yours.
 
-This is a summary of the [PolyForm Shield License 1.0.0](https://github.com/Nimil785477/diagram2code/blob/main/LICENSE).
-The [notices](https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md) cover the name, earlier
-versions and work by others. For any other use, ask in an
-[issue](https://github.com/Nimil785477/diagram2code/issues).
+This is a summary of the [PolyForm Shield License 1.0.0](https://github.com/Nimil785477/diagram2code/blob/main/LICENSE). The
+[notices](https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md) cover the name, earlier versions and work by others. For any other use,
+ask in an [issue](https://github.com/Nimil785477/diagram2code/issues).

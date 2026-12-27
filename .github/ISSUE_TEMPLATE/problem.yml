@@ -1,0 +1,47 @@
+name: Something does not work
+description: An error, or something that behaves in an unexpected way.
+title: "Problem: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Is it a security problem? Please [report it privately](https://github.com/Nimil785477/diagram2code/security/policy)
+        instead.
+  - type: textarea
+    id: words
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we repeat it?
+      placeholder: |
+        1. Open ...
+        2. Press ...
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Windows 11, Python 3.12, or website in Firefox
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "From `diagram2code --version`, or write: website"
+  - type: textarea
+    id: chart
+    attributes:
+      label: The chart or code, if it matters
+      render: text
+  - type: checkboxes
+    id: share
+    attributes:
+      label: Sharing
+      options:
+        - label: >-
+            I may share this, there are no personal data or secrets in it, and diagram2code may use it to
+            improve and to train its models
+          required: true

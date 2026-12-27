@@ -50,7 +50,17 @@ The bundled models were fitted partly on:
 - NAS-Bench-101 by Chris Ying et al., https://github.com/google-research/nasbench, as new drawings of
   its cell graphs
 
-The pictures themselves are not included. [How they were used](https://github.com/Nimil785477/diagram2code/blob/main/docs/predictors/LEARNED.md).
+One hdBPMN page is included as an example, cropped and made smaller: `web/static/example-paper.jpg`. The
+other pictures are not included. [How they were used](https://github.com/Nimil785477/diagram2code/blob/main/docs/predictors/LEARNED.md).
+
+The engine of the website uses these parts unchanged. They keep their own licences:
+
+| Part | Licence |
+| --- | --- |
+| [Pyodide](https://github.com/pyodide/pyodide) and Python | MPL-2.0, PSF |
+| NumPy and OpenCV, as built by Pyodide | BSD-3-Clause, Apache-2.0 |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract) and its [English text model](https://github.com/tesseract-ocr/tessdata_fast) | Apache-2.0 |
+| [tesseract-wasm](https://github.com/robertknight/tesseract-wasm) | BSD-2-Clause |
 
 These packages are installed next to diagram2code and keep their own licences:
 
