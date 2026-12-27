@@ -62,6 +62,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/read": api.read,
             "/api/rename": api.rename,
             "/api/restyle": api.restyle,
+            "/api/check": api.check,
         }
         if path not in calls:
             raise api.RequestError("Unknown request.")

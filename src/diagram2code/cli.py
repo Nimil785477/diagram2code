@@ -834,6 +834,12 @@ def main(argv=None) -> int:
         args = ds_parser.parse_args(argv[1:])
         return cmd_dataset(args)
 
+    # Dispatch: test generated code against its chart
+    if argv[:1] == ["check"]:
+        from diagram2code.check_code import main as check
+
+        return check(argv[1:])
+
     # Dispatch: web app
     if argv[:1] == ["web"]:
         web_parser = argparse.ArgumentParser(

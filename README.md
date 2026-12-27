@@ -43,8 +43,10 @@ The web app is not in version 0.1.8 on PyPI. It comes with version 0.2.0.
 - **Code to diagram.** Edit the code and see the diagram change while you type
 - **Three languages.** Python, JavaScript and Mermaid. Mermaid charts and mermaid.live links can be
   pasted
-- **The look stays.** Symbols, colours, curved and square arrows and the text beside arrows are kept.
+- **The look stays.** Symbols, colours, curved and square arrows, notes, groups and lanes are kept.
   Click a step or an arrow to change it
+- **Tested code.** Press **Test code**, and the app runs the code and compares every way through it
+  with the diagram
 - **Private.** It runs on your own computer. Pictures and code are not uploaded
 - **No graphics card needed.** The models are small, run on the processor and give the same result
   every time
@@ -66,26 +68,32 @@ def read_order(ctx):
     return check_stock  # next day @curved @dashed stroke=#b85450
 ```
 
+To test code against a picture without the app:
+
+```bash
+diagram2code check chart.png --code flow.py
+```
+
 ## What it reads
 
 | Picture | Steps found | Arrows found |
 | --- | --- | --- |
 | Drawn on a computer | 99.9% | 97.2% |
-| Drawn by hand | 88.6% | 67.4% |
+| Drawn by hand | 89.5% | 67.0% |
 
 These are F1 scores on validation pictures that were not used for training, read from the picture
-alone. 30 kinds of symbols are recognised, from decisions and databases to punched cards. See
+alone. Symbols from decisions and databases to forks, notes and swimlanes are recognised. See
 [all symbols](https://github.com/Nimil785477/diagram2code/blob/main/docs/FLOWCHART_COVERAGE.md).
 
 Check the result, above all for pictures drawn by hand:
 
 - About one arrow in three is wrong or missing on hand-drawn pages, and crowded pages are the hardest
 - Handwritten words are often misread, because Tesseract is made for print
-- Dashed arrows, block arrows, lines without an arrowhead, arrows drawn through a third box and
-  arrows that share a stretch are not read reliably
+- Block arrows, lines without an arrowhead, arrows drawn through a third box and arrows that share a
+  stretch are not read reliably
 - The app reads code written in its own style: a step is a function that takes `ctx` and returns the
   next step
-- Of Mermaid, only flowcharts are read. Icons and subgraph frames are skipped
+- Of Mermaid, only flowcharts are read. Icons are skipped
 - It is not made for UML or BPMN
 
 ## Documentation

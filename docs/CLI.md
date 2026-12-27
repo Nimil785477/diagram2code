@@ -10,6 +10,27 @@ diagram2code diagram.png --out outputs
 
 Try it with the picture in this repository, `examples/simple/simple.png`.
 
+## Test code against a chart
+
+```bash
+diagram2code check chart.png
+diagram2code check chart.png --code flow.py
+```
+
+The first writes code for the picture in every language and tests it. The second tests a file of your
+own. The chart can also be a `.mmd`, `.py` or `.js` file.
+
+Python and JavaScript are run, in a process of their own. Every question in the chart is answered in
+every way, and the steps that the code takes are compared with a walk through the chart. Mermaid does
+not run, so its arrows are compared. JavaScript needs Node.js.
+
+```
+python: the code matches the flowchart (6 steps, 6 arrows, 2 runs along 6 arrows)
+```
+
+If something differs, the report says which step or arrow, and the command ends with exit code 1. The
+code is run on your computer, so only test files that you trust.
+
 ## Generated files
 
 After a normal run with `--out outputs`:
