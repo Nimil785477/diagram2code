@@ -18,6 +18,7 @@ demo_outputs/
 d2c-test/
 venv/
 venv_test/
+.venv_test/
 .env/
 d2c-datasets/
 claude outputs/
@@ -31,3 +32,12 @@ out/
 
 notes/
 
+# Example runs of the command line tool
+/export/
+/export_bundle/
+/export_test/
+debug.log
+
+# How the bundled models are made. Kept on the author's computer, not part of the product
+/scripts/build_*.py
+/scripts/train_*.py

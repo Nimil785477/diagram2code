@@ -1,0 +1,1 @@
+{"nodes": [{"id": "0", "bbox": [384.0, 98.0, 124.0, 89.0], "shape": "oval"}, {"id": "1", "bbox": [370.0, 282.0, 152.0, 73.0], "shape": "memory"}, {"id": "2", "bbox": [405.0, 448.0, 83.0, 92.0], "shape": "collate"}], "edges": [{"source": "0", "target": "1"}, {"source": "1", "target": "2"}]}

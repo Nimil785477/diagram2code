@@ -19,8 +19,7 @@
   colours, and the way of curved and square arrows. The look is written into the code, as comments
   in Python and JavaScript and as native styles in Mermaid, and can be changed in the diagram.
 - Text beside every arrow, not only at decisions, also where it touches the line.
-- `scripts/build_shape_dataset.py` and `scripts/train_shape_model.py`, and
-  [a list of flowchart symbols](docs/FLOWCHART_COVERAGE.md) that says what is read and what is not.
+- [A list of flowchart symbols](docs/FLOWCHART_COVERAGE.md) that says what is read and what is not.
 - Mermaid as a third language in the web app, to write and to read. Charts and mermaid.live links can
   be pasted.
 - Yes/No and other short text beside the arrows of a decision becomes the condition in the code of
@@ -29,9 +28,6 @@
 - A node model (`vision/node_model.json`) that finds boxes, diamonds and ovals drawn by hand, with
   open corners or writing that touches the outline.
 - Hand-drawn connectors whose arrowhead is not attached to the line.
-- `scripts/train_arrowhead_model.py`, `scripts/train_node_model.py`, `scripts/build_style_dataset.py`
-  and `scripts/build_sketch_dataset.py`, which draws sketches and phone photos from scratch.
-- `--image-features`, `--turned-every`, `--every` and `--jobs` options in `scripts/train_learned_edge_baseline.py`.
 - CI check that installs the built wheel and runs a benchmark from it.
 
 ### Changed
@@ -43,6 +39,11 @@
 - Pictures are read at a common size, given the size of their nodes. Small screenshots gain most.
 - `learned` keeps up to 20 edges per node instead of 3 when an image is available.
 - Nodes are searched for at several sizes, and empty gaps between arrows are no longer nodes.
+
+### Removed
+- Generated folders that were tracked by mistake: `.venv_test`, `out`, `export`, `export_bundle` and
+  `export_test`.
+- The scripts that build training pictures and fit the bundled models. The package never used them.
 
 ### Fixed
 - Specks on paper are no longer taken for steps.

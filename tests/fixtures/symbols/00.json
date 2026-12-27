@@ -1,0 +1,1 @@
+{"nodes": [{"id": "0", "bbox": [350.0, 96.0, 138.0, 51.0], "shape": "documents"}, {"id": "1", "bbox": [355.0, 223.0, 127.0, 61.0], "shape": "tape"}, {"id": "2", "bbox": [342.0, 360.0, 154.0, 52.0], "shape": "disk"}], "edges": [{"source": "0", "target": "1"}, {"source": "1", "target": "2"}]}

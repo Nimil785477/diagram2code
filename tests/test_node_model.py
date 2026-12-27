@@ -1,8 +1,7 @@
-"""The model that finds nodes, on sketches drawn by our own generator."""
+"""The model that finds nodes, on sketches it has never seen."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import math
 from pathlib import Path
@@ -19,12 +18,8 @@ from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.node_model import likely_nodes
 from diagram2code.vision.preprocess import fine_ink
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "build_sketch_dataset.py"
-_spec = importlib.util.spec_from_file_location("build_sketch_dataset", SCRIPT)
-sketches = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(sketches)
-
-UNSEEN = range(2_000_000, 2_000_012)  # training uses seeds from 0, validation from 1,000,000
+# Drawn for these tests and not used for training
+SKETCHES = sorted((Path(__file__).parent / "fixtures" / "sketches").glob("*.jpg"))
 
 
 def _found(boxes, nodes) -> int:
@@ -39,9 +34,11 @@ def _found(boxes, nodes) -> int:
 
 def test_nodes_in_unseen_sketches_are_found() -> None:
     nodes = boxes = found = 0
-    for seed in UNSEEN:
-        picture, graph = sketches.sketch(seed)
-        seen = [node.bbox for node in detect_nodes(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY))]
+    assert len(SKETCHES) == 12
+    for picture in SKETCHES:
+        graph = json.loads(picture.with_suffix(".json").read_text(encoding="utf-8"))
+        gray = cv2.imread(str(picture), cv2.IMREAD_GRAYSCALE)
+        seen = [node.bbox for node in detect_nodes(gray)]
         nodes += len(graph["nodes"])
         boxes += len(seen)
         found += _found(seen, graph["nodes"])
@@ -55,14 +52,11 @@ def _edge_f1(edges, graph) -> float:
     return 2 * len(truth & found) / (len(truth) + len(found))
 
 
-def test_learned_reads_arrows_in_sketches_better_than_heuristic(tmp_path: Path) -> None:
+def test_learned_reads_arrows_in_sketches_better_than_heuristic() -> None:
     scores = {"learned": [], "heuristic": []}
-    for seed in UNSEEN:
-        picture, graph = sketches.sketch(seed)
-        image_path, graph_path = tmp_path / f"{seed}.png", tmp_path / f"{seed}.json"
-        cv2.imwrite(str(image_path), picture)
-        graph_path.write_text(json.dumps(graph), encoding="utf-8")
-        sample = DatasetSample(str(seed), image_path, graph_path)
+    for picture in SKETCHES:
+        graph = json.loads(picture.with_suffix(".json").read_text(encoding="utf-8"))
+        sample = DatasetSample(picture.stem, picture, picture.with_suffix(".json"))
         scores["learned"].append(_edge_f1(LearnedPredictor().predict(sample)["edges"], graph))
         scores["heuristic"].append(_edge_f1(HeuristicPredictor().predict(sample)["edges"], graph))
     assert np.mean(scores["learned"]) > max(0.85, np.mean(scores["heuristic"]))
@@ -88,12 +82,6 @@ def test_ruled_boxes_are_not_taken_for_a_sketch() -> None:
     assert not drawn_by_hand(fine_ink(img), [{"id": "0", "bbox": [40, 70, 110, 66]}])
 
 
-def test_sketches_are_the_same_every_time() -> None:
-    first, second = sketches.sketch(7), sketches.sketch(7)
-    assert first[1] == second[1]
-    assert np.array_equal(first[0], second[0])
-
-
 @pytest.mark.parametrize("fill", [70, 110, 130, 150, 180, 225])
 def test_filled_shapes_without_an_outline_are_nodes(fill: int) -> None:
     img = np.full((300, 520), 255, np.uint8)
@@ -107,8 +95,7 @@ def test_filled_shapes_without_an_outline_are_nodes(fill: int) -> None:
         assert max(abs(p - q) for p, q in zip(box, expected, strict=True)) <= 5
 
 
-@pytest.mark.parametrize("size", [0.8, 1.2])
-def test_letters_alone_are_not_nodes(size: float) -> None:
-    img = np.full((300, 600), 255, np.uint8)
-    cv2.putText(img, "Order the good books", (60, 160), 0, size, 0, 2, cv2.LINE_AA)
-    assert len(likely_nodes(img)) == 0
+@pytest.mark.parametrize("size", ["small", "large"])
+def test_letters_alone_are_not_nodes(size: str) -> None:
+    picture = Path(__file__).parent / "fixtures" / "text" / f"{size}.png"
+    assert len(likely_nodes(cv2.imread(str(picture), cv2.IMREAD_GRAYSCALE))) == 0

@@ -44,71 +44,19 @@ Reference edges are never read during prediction.
 - Connectors drawn through a third box are not followed.
 - Dashed lines are not read reliably. Lines without an arrowhead get a direction by chance.
 
-## Training data
+## Training data and credits
 
-The image models are fitted on the train split of Phase-3 datasets that are not part of this
-repository. `learned_image_model.json` and `arrowhead_model.json` use the first two entries below, the
-node model and the sketch arrowhead model use all.
+The models are fitted on diagrams generated for this project and on the material below. None of the
+pictures are part of this repository.
 
-- Generated SynthFlow and realworld-like diagrams, redrawn in seven styles by
-  `scripts/build_style_dataset.py`
-- Diagram2code V1 to V5, which contain
-  - diagrams rendered from [Mermaid](https://github.com/mermaid-js/mermaid) test files, MIT License,
-    Copyright (c) 2014 - 2026 Knut Sveidqvist
-  - hand-drawn pages from [hdBPMN](https://github.com/dwslab/hdBPMN) by Bernhard Schäfer, Han van
-    der Aa, Henrik Leopold and Heiner Stuckenschmidt (Sketch2BPMN, CAiSE 2021),
-    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Pages were resized and their
-    annotations converted to sequence-flow graphs
-  - new drawings of cell graphs from [NAS-Bench-101](https://github.com/google-research/nasbench) by
-    Chris Ying et al., ICML 2019
-- Diagram2code V7: more pages from hdBPMN, by other writers, and regions cut out of them. For the
-  sketch arrowhead model also 400 of the V7.2 redraws of these pages. CC BY 4.0, same credits as above
-- 600 sketches drawn from scratch by `scripts/build_sketch_dataset.py`, and for the node and shape
-  models charts with 30 kinds of symbols from `scripts/build_shape_dataset.py`
-- Diagram2code V8, for the shape model: only its hdBPMN paper photos, CC BY 4.0, same credits
+- Pages drawn by hand from [hdBPMN](https://github.com/dwslab/hdBPMN) by Bernhard Schäfer, Han van der
+  Aa, Henrik Leopold and Heiner Stuckenschmidt (Sketch2BPMN, CAiSE 2021),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Pages were resized, cut into regions and
+  redrawn, and their annotations were converted to sequence-flow graphs
+- Diagrams rendered from [Mermaid](https://github.com/mermaid-js/mermaid) test files, MIT License,
+  Copyright (c) 2014 - 2026 Knut Sveidqvist
+- New drawings of cell graphs from [NAS-Bench-101](https://github.com/google-research/nasbench) by Chris
+  Ying et al., ICML 2019
 
-Used to measure results and never to fit a model, with no part in this repository or the sketches:
-
-- Diagram2code V6, shared under CC BY-NC-SA 3.0
-- the programming photos of V8, whose repository is MIT but does not mention the photos
-- Diagram2code V9, where only one of 37 photos has a verified licence
-
-## Retraining
-
-```powershell
-python scripts\build_style_dataset.py --out outputs\styles
-python scripts\build_sketch_dataset.py --out outputs\sketches --train 600
-$base = @("outputs\styles", "d2c-datasets\Diagram2code\phase3", "d2c-datasets\Diagram2code-V2",
-  "d2c-datasets\Diagram2code-V3", "d2c-datasets\Diagram2code-V4", "d2c-datasets\Diagram2code-V5") |
-  ForEach-Object { "--dataset", $_ }
-$hand = @("d2c-datasets\Diagram2code-V7", "outputs\sketches") | ForEach-Object { "--dataset", $_ }
-
-python scripts\train_node_model.py @base @hand --every 12 --jobs 4 `
-  --always handwriting --always capture --always paper --always sketch_000 `
-  --out outputs\node_model.json
-python scripts\build_shape_dataset.py --out outputs\shapes --train 2000
-python scripts\train_node_model.py @base @hand --dataset outputs\shapes --every 12 --jobs 4 `
-  --always handwriting --always capture --always paper --always sketch_000 --always shapes_ `
-  --join outputs\node_model.json --out src\diagram2code\vision\node_model.json
-
-python scripts\train_shape_model.py --dataset outputs\shapes --photos d2c-datasets\Diagram2code-V8 `
-  --jobs 4 --out src\diagram2code\vision\shape_model.json
-
-python scripts\train_arrowhead_model.py @base --every 2 --jobs 4 `
-  --out src\diagram2code\predictors\arrowhead_model.json
-
-python scripts\train_arrowhead_model.py @base @hand --dataset d2c-datasets\Diagram2code-V7.2\generated `
-  --every 2 --jobs 4 --out src\diagram2code\predictors\arrowhead_sketch_model.json
-
-python scripts\train_learned_edge_baseline.py @base --image-features --every 4 --turned-every 8 `
-  --epochs 25 --learning-rate 0.02 --threshold 0.45 --top-k 20 --jobs 4 `
-  --out src\diagram2code\predictors\learned_image_model.json
-```
-
-The second half of the node model was fitted on 1,200 charts from an earlier version of the shape
-generator, so a new fit will differ a little. Keep this order: the edge model is fitted to what the
-arrowhead models read. `--turned-every 8` adds a flipped or turned copy of every eighth sample.
-Fitting the edge model with the hand-drawn pages as well gained less than 0.01 edge F1 on them and lost exact matches on digital charts, so it is not.
-
-A picture counts as drawn by hand if it has the grain of a photo or a scan, or if none of its nodes
-is a rectangle with four perfectly straight sides.
+Pictures with a non-commercial or unclear licence were only used to measure results, never to fit a
+model.

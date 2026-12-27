@@ -1,0 +1,1 @@
+{"nodes": [{"id": "0", "bbox": [447.0, 128.0, 193.0, 69.0], "shape": "input"}, {"id": "1", "bbox": [471.0, 245.0, 171.0, 87.0], "shape": "terminator"}], "edges": [{"source": "0", "target": "1"}]}
