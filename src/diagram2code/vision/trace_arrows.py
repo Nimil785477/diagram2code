@@ -11,7 +11,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from diagram2code.predictors.arrowhead import fill_hollow_heads
+from diagram2code.predictors.arrowhead import fill_hollow_heads, head_score
 from diagram2code.predictors.image_evidence import drawn_by_hand, reading_scale
 from diagram2code.schema import Node
 from diagram2code.vision.dashes import join_dashed_connectors
@@ -25,6 +25,8 @@ _REACH = 34.0  # px, the same for arrows that stop short
 _STRAIGHT = 0.045  # how far a straight arrow may stray from its chord, as a part of its length
 _MIN_BEND = 5.0  # px it must stray at least to count as bent
 _SQUARE = 6.0  # degrees a line of an elbow may lean, and more if drawn by hand
+_WORD = 80.0  # px, widest word on a line that breaks it
+_ROUND_CORNER = 14.0  # px, piece of an elbow up to which it is the rounding of a corner
 _DASHED = 0.25  # part of an arrow that is gaps, at least, to call it dashed
 _ARCH = 16  # px around a crossing where an arch over the other line is looked for
 _TURN = 105.0  # degrees the lines of a zigzag turn at least, twice in opposite directions
@@ -62,8 +64,13 @@ def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict
         lines = cv2.morphologyEx(lines, cv2.MORPH_CLOSE, np.ones((_LIFT + 1, _LIFT + 1), np.uint8))
 
     found = {}
+    both_ways = _both_ways(ink, lines, boxes, edges, by_hand)
     for source, target in edges:
-        way = _follow(lines, boxes[source], boxes[target])
+        way = both_ways.get((source, target))
+        if way is None:
+            way = _follow(lines, boxes[source], boxes[target])
+        if way is None:
+            way = _across_a_gap(lines, boxes[source], boxes[target])
         if way is None:
             continue
         way = np.vstack(
@@ -80,6 +87,41 @@ def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict
     ways |= {e: np.array([middles[e[0]], middles[e[1]]]) for e in edges if e not in found}
     _mark_jumps(ink, found, ways, scale)
     return found
+
+
+def _both_ways(
+    ink: np.ndarray, lines: np.ndarray, boxes: dict[int, tuple], edges: list[Edge], by_hand: bool
+) -> dict[Edge, np.ndarray]:
+    """The ways of arrows that run back and forth between two steps on two lines, as in a loop."""
+    found = {}
+    for a, b in edges:
+        if a > b or (b, a) not in edges:
+            continue
+        one = _follow(lines, boxes[a], boxes[b])
+        if one is None:
+            continue
+        rest = lines.copy()
+        _, labels = cv2.connectedComponents(lines, connectivity=8)
+        x, y = np.rint(one).astype(int).T
+        rest[np.isin(labels, np.setdiff1d(labels[y, x], [0]))] = 0
+        other = _follow(rest, boxes[a], boxes[b])
+        if other is None:  # one line with a head at both ends
+            continue
+        if _points_ahead(ink, one, by_hand) < _points_ahead(ink, other, by_hand):
+            one, other = other, one
+        found[(a, b)], found[(b, a)] = one, other[::-1]
+    return found
+
+
+def _points_ahead(ink: np.ndarray, way: np.ndarray, by_hand: bool) -> float:
+    """1.0 for a line with an arrowhead at its end, -1.0 for one with it at its start."""
+    if len(way) < 12:
+        return 0.0
+    scores = []
+    for end, inner in ((way[-1], way[-12]), (way[0], way[11])):
+        back = (inner - end) / max(float(np.hypot(*(inner - end))), 1e-9)
+        scores.append(head_score(ink, end, back, 0, 8, by_hand=by_hand))
+    return scores[0] - scores[1]
 
 
 def _mark_jumps(
@@ -150,6 +192,37 @@ def _away(points: np.ndarray, box) -> np.ndarray:
     dx = np.maximum(np.maximum(x - points[:, 0], points[:, 0] - x - w), 0.0)
     dy = np.maximum(np.maximum(y - points[:, 1], points[:, 1] - y - h), 0.0)
     return np.hypot(dx, dy)
+
+
+def _across_a_gap(lines: np.ndarray, source, target) -> np.ndarray | None:
+    """The way of an arrow that is broken by the word written on it."""
+    count, labels = cv2.connectedComponents(lines, connectivity=8)
+    ys, xs = np.nonzero(lines)
+    if count < 3:
+        return None
+    points, member = np.stack([xs, ys], axis=1).astype(float), labels[ys, xs]
+    parts = []
+    for box in (source, target):
+        nearest = np.full(count, np.inf)
+        np.minimum.at(nearest, member, _away(points, box))
+        parts.append(points[np.isin(member, np.flatnonzero(nearest <= _NEAR))])
+    if not len(parts[0]) or not len(parts[1]):
+        return None
+    # Two ends that face each other, level or upright. The nearest ones belong together.
+    best, gap = None, _WORD
+    for axis in (0, 1):
+        for end in parts[0]:
+            facing = parts[1][np.abs(parts[1][:, axis] - end[axis]) <= 2.0]
+            if len(facing):
+                far = np.abs(facing[:, 1 - axis] - end[1 - axis])
+                if far.min() < gap:
+                    best, gap = (end, facing[int(far.argmin())]), float(far.min())
+    if best is None:
+        return None
+    bridged = lines.copy()
+    ends = [tuple(int(v) for v in np.rint(point)) for point in best]
+    cv2.line(bridged, ends[0], ends[1], 1, 2)
+    return _follow(bridged, source, target)
 
 
 def _to_border(point: np.ndarray, box) -> np.ndarray:
@@ -283,13 +356,29 @@ def _is_zigzag(corners: np.ndarray) -> bool:
 
 
 def _squared(corners: np.ndarray) -> np.ndarray:
-    """The same corners with every line level or upright."""
-    out = corners.copy()
-    flat = [abs(b[0] - a[0]) >= abs(b[1] - a[1]) for a, b in zip(out, out[1:], strict=False)]
-    for i, is_flat in enumerate(flat):
-        axis = 1 if is_flat else 0
-        ends = (i == 0, i + 2 == len(out))
-        level = out[i][axis] if ends[0] else out[i + 1][axis] if ends[1] else None
-        level = (out[i][axis] + out[i + 1][axis]) / 2 if level is None else level
-        out[i][axis] = out[i + 1][axis] = level
-    return out
+    """The same way with every line level or upright, and without the slant of round corners."""
+    pieces: list[list[float]] = []  # axis that stays the same, its value, length
+    last = len(corners) - 2
+    for i, (a, b) in enumerate(zip(corners, corners[1:], strict=False)):
+        dx, dy = np.abs(b - a)
+        long, short = max(dx, dy), min(dx, dy)
+        if i not in (0, last) and (long < _ROUND_CORNER or short > 0.5 * long):
+            continue
+        axis = 1 if dx >= dy else 0
+        level = float((a if i == 0 else b if i == last else (a + b) / 2)[axis])
+        if pieces and pieces[-1][0] == axis:  # one line in two parts
+            if long > pieces[-1][2] or i == last:
+                pieces[-1][1:] = [level if len(pieces) > 1 else pieces[-1][1], float(long)]
+            continue
+        pieces.append([axis, level, float(long)])
+    if len(pieces) < 2:
+        return corners
+    points = [corners[0].copy()]
+    for first, second in zip(pieces, pieces[1:], strict=False):
+        point = np.zeros(2)
+        point[int(first[0])], point[int(second[0])] = first[1], second[1]
+        points.append(point)
+    points.append(corners[-1].copy())
+    points[0][int(pieces[0][0])] = pieces[0][1]
+    points[-1][int(pieces[-1][0])] = pieces[-1][1]
+    return np.array(points)

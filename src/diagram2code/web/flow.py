@@ -11,7 +11,7 @@ extension:
 A node id is also the name of its function in the code. Everything else is optional:
 
     node: shape, fill, stroke, text, note, every
-    edge: kind, path, dashed, jump, omitted, continued, stroke, line
+    edge: kind, path, at (the middle of its text), dashed, jump, omitted, continued, stroke, line
     flow: look, with the page, fill, stroke, text and arrow colour of the whole chart
           frames, with the kind, label, steps and bbox of groups, lanes and legends
 
@@ -350,6 +350,8 @@ def _keep_routes(flow: Flow, previous: Flow | None, renamed: dict[str, str]) -> 
         was = ways.get((edge["from"], edge["to"]))
         if was and was.get("kind", "straight") == edge.get("kind", "straight"):
             edge["path"] = was["path"]
+            if was.get("at") and edge.get("label"):
+                edge["at"] = was["at"]
 
 
 def runs_across(flow: Flow, placed: dict[str, list[int]]) -> bool:

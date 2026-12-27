@@ -29,6 +29,8 @@ _WALLS = (5, 9)  # px, writing between two parts of the same node that is bridge
 _BLOBS = (9, 15, 23)  # px, strokes this close together become one solid shape
 _THREADS = (7, 13, 21)  # px, connectors up to this width are then taken off it
 _LARGEST = 0.6  # part of the width or height of the picture
+_WIDEST = 0.95  # part of the width that a box may take up if it is not high
+_FLAT = 0.25  # part of the height up to which it is not
 _MAX_ASPECT = 12
 
 VIEW = 24  # px, side of a view
@@ -38,6 +40,8 @@ INPUTS = VIEW * VIEW + 3
 
 _FAINT_EDGE = 0.6  # how strongly a view shows the edge of a filled shape, 1.0 being a pen stroke
 
+_FAINTEST = 24  # levels between the paper and the lightest outline worth a look
+_MORE_INK = 1.25  # how much more ink such a look must show
 _MIN_SCORE = -0.5
 _SHARED = 0.5  # part of the smaller box above which two boxes are one node
 
@@ -92,7 +96,9 @@ def _regions(mask: np.ndarray, connectivity: int, smallest: int) -> tuple[np.nda
     height, width = mask.shape
     _, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=connectivity)
     w, h = stats[:, 2], stats[:, 3]
-    fits = (np.minimum(w, h) >= smallest) & (w <= _LARGEST * width) & (h <= _LARGEST * height)
+    fits = (np.minimum(w, h) >= smallest) & (h <= _LARGEST * height)
+    # In a narrow picture of one column the boxes take up most of its width.
+    fits &= (w <= _LARGEST * width) | (w <= _WIDEST * width) & (h <= _FLAT * height)
     fits &= np.maximum(w, h) < _MAX_ASPECT * np.minimum(w, h)
     fits[0] = False
     return labels, np.where(fits[:, None], stats, 0)
@@ -148,6 +154,11 @@ def candidates(gray: np.ndarray) -> np.ndarray:
         if split == 0.0:
             continue
         inks = [(darkness > cut * split).astype(np.uint8) for cut in _CUTS]
+        if not is_paper(gray):
+            # Outlines much lighter than the arrows are lost next to them.
+            faint = (darkness > _FAINTEST).astype(np.uint8)
+            if faint.sum() > _MORE_INK * inks[int(np.argmin(_CUTS))].sum():
+                inks.append(faint)
         for ink in inks:
             found += [boxes / scale for boxes in _search(ink, blobs)]
         if not is_paper(gray):

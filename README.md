@@ -78,8 +78,8 @@ diagram2code check chart.png --code flow.py
 
 | Picture | Steps found | Arrows found |
 | --- | --- | --- |
-| Drawn on a computer | 99.9% | 97.2% |
-| Drawn by hand | 89.5% | 67.0% |
+| Drawn on a computer | 99.9% | 97.1% |
+| Drawn by hand | 89.2% | 66.7% |
 
 These are F1 scores on validation pictures that were not used for training, read from the picture
 alone. Symbols from decisions and databases to forks, notes and swimlanes are recognised. See
@@ -89,8 +89,8 @@ Check the result, above all for pictures drawn by hand:
 
 - About one arrow in three is wrong or missing on hand-drawn pages, and crowded pages are the hardest
 - Handwritten words are often misread, because Tesseract is made for print
-- Block arrows, lines without an arrowhead, arrows drawn through a third box and arrows that share a
-  stretch are not read reliably
+- In charts without arrowheads the direction is a guess: down, or to the right. Loops may be turned around
+- Block arrows, arrows drawn through a third box and arrows that share a stretch are not read reliably
 - The app reads code written in its own style: a step is a function that takes `ctx` and returns the
   next step
 - Of Mermaid, only flowcharts are read. Icons are skipped

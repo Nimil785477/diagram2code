@@ -34,11 +34,15 @@ _SAME = 0.5  # shared part of the smaller box above which two boxes are one node
 _TWINS = 0.6  # intersection over union above which model and rules mean the same node
 _RULED_OUT = -5.0  # score below which the model is sure that something is not a node
 _DOUBTED = -2.0  # the same, where the rules find many things that the model does not
+_SURE = 2.0  # score above which a shape without text is a node, not a gap between lines
 _CERTAIN = 4.0  # score above which it is sure that it is one
 _LIKELY = 1.0  # score from which a node counts that the rules do not find, such as a triangle
 _SPECK = 0.3  # part of the usual side of a node, below which a mark is dirt on the paper
+_LETTER = 0.24  # the same in a drawn chart, below which a mark is a letter such as an o
 _HEAD = 0.36  # height of a large arrowhead next to that of a node
 _TOUCH = 4.0  # px between an arrowhead and the node it points at, at most
+_COLOURED = 14  # levels between the page and a filled shape, at least
+_FULL = 0.55  # part of the middle of a filled shape, apart from white words, in another colour
 _ENOUGH = 12  # largest nodes to take the usual side from, or many specks would hide it
 _MOST = 0.82  # part of the nodes that model and rules must agree on
 
@@ -53,6 +57,8 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
     boxes = _without_heads(boxes)
     if not boxes:
         return []
+    if not paper:
+        boxes = _whole_fills(gray, boxes)
     side = float(np.median(sorted((min(box[2:]) for box in boxes), reverse=True)[:_ENOUGH]))
     # Charts with many small circles have nodes of two sizes. The larger ones count for marks.
     large = float(np.percentile([min(box[2:]) for box in boxes], 75))
@@ -66,6 +72,56 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
     whole = [tuple(int(round(v)) for v in _to_outer_edge(ink, box)) for box in boxes]
     whole += [tuple(int(round(v)) for v in box) for box, _ in find_bars(gray, boxes, large)]
     return [Node(i, box) for i, box in enumerate(sorted(whole))]
+
+
+def _whole_fills(gray: np.ndarray, boxes: list[Box]) -> list[Box]:
+    """Boxes of filled shapes, grown to all of the shape. Tips of diamonds are often left out."""
+    page = int(np.bincount(gray.ravel(), minlength=256).argmax())
+    drawn = cv2.absdiff(gray, np.full_like(gray, page)) > _COLOURED
+    grown = []
+    for x, y, w, h in boxes:
+        inside = drawn[int(y + 0.3 * h) : int(y + 0.7 * h) + 1, int(x + 0.3 * w) : int(x + 0.7 * w)]
+        if inside.size == 0 or inside.mean() < _FULL:
+            grown.append((x, y, w, h))
+            continue
+        middle = int(x + w / 2), int(y + h / 2)
+        drawn[int(y + 0.2 * h) : int(y + 0.8 * h), int(x + 0.2 * w) : int(x + 0.8 * w)] = True
+        left = _beyond(drawn.T[::-1], len(drawn.T) - 1 - x, middle[1], h, 0.3 * w)
+        right = _beyond(drawn.T, x + w - 1, middle[1], h, 0.3 * w)
+        up = _beyond(drawn[::-1], len(drawn) - 1 - y, middle[0], w, 0.3 * h)
+        down = _beyond(drawn, y + h - 1, middle[0], w, 0.3 * h)
+        grown.append((x - left, y - up, w + left + right, h + up + down))
+    return grown
+
+
+def _beyond(drawn: np.ndarray, end: float, middle: int, wide: float, most: float) -> int:
+    """
+    How many rows a shape goes on below `end`.
+
+    A tip gets narrower row by row. At a flat side all of it ends at once, except for an arrow.
+    """
+
+    def width(row: int) -> int:
+        if not 0 <= row < len(drawn):
+            return 0
+        line = drawn[row, max(int(middle - wide), 0) : int(middle + wide) + 1]
+        at = min(middle, int(wide))
+        if at >= len(line) or not line[at]:
+            return 0
+        left, right = np.flatnonzero(~line[: at + 1]), np.flatnonzero(~line[at:])
+        return (at + right[0] if len(right) else len(line)) - (left[-1] + 1 if len(left) else 0)
+
+    start = int(round(end))
+    before, rows, same = width(start - 1), 0, 0
+    while rows < most:
+        now = width(start + rows + 1)
+        if now < max(3.0, 0.04 * wide) or now < 0.6 * before or now > 1.1 * before + 2:
+            break
+        same = same + 1 if now >= before and now < 0.3 * wide else 0
+        if same > 5:  # that is an arrow, not a tip
+            return rows - same + 1
+        before, rows = now, rows + 1
+    return rows
 
 
 def _without_heads(boxes: list[Box]) -> list[Box]:
@@ -85,6 +141,12 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
     On a chart with even outlines the two agree on almost every node, and then the rules are
     trusted with the rest. On a clean scan of a sketch they do not, and only the model counts.
     """
+    spaces = _spaces(fine_ink(gray), [*likely, *outlined])
+    likely = [box for box in likely if box not in spaces]
+    outlined = [box for box in outlined if box not in spaces]
+    if likely:
+        usual = float(np.percentile([min(box[2:]) for box in [*likely, *outlined]], 75))
+        likely = [box for box in likely if min(box[2:]) > _LETTER * usual]
     # The model does not look for very large boxes, but it knows one when it sees it.
     fresh = [box for box in outlined if all(_shared(box, other) < 0.2 for other in likely)]
     sure = [s > _CERTAIN for s in node_scores(gray, fresh)]
@@ -99,15 +161,42 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
     missed = [box for box in outlined if all(_shared(box, other) < 0.2 for other in placed)]
     side = float(np.median([min(box[2:]) for box in placed or [(0, 0, 0, 0)]]))
     missed = [box for box in missed if min(box[2:]) > _SPECK * side]  # not an arrowhead
-    if len(placed) < _MOST * len(likely):
+    if len(placed) < _MOST * len(likely) and len(likely) > len(placed) + 1:
         return likely
     # Many outlines that the model does not see are doubtful, on a clean scan of a sketch too.
-    agree = len(placed) >= _MOST * (len(placed) + len(missed))
+    agree = len(missed) < 2 or len(placed) >= _MOST * (len(placed) + len(missed))
+    if agree and missed:  # small circles are often doubted, but seldom anything else
+        ink = fine_ink(gray)
+        placed += [box for box in missed if _is_round(ink, box) and _has_text(ink, box)]
     for boxes, least in ((alone, _LIKELY), (missed, _RULED_OUT if agree else _DOUBTED)):
         for box, score in zip(boxes, node_scores(gray, boxes), strict=True):
             if score > least and all(_shared(box, other) < 0.2 for other in placed):
                 placed.append(box)
     return placed
+
+
+def _spaces(ink: np.ndarray, boxes: list[Box]) -> list[Box]:
+    """
+    Boxes that are the space between two branches that part and meet again.
+
+    Such a space is large, and reaches into the boxes on its left and on its right. If one of
+    these was not found because of it, it is still empty and much larger than any box.
+    """
+    found = []
+    usual = float(np.median([w * h for _, _, w, h in boxes] or [0.0]))
+    for box in boxes:
+        x, y, w, h = box
+        cut = [
+            other
+            for other in boxes
+            if 0.02 < _shared(box, other) < 0.75 and other[2] * other[3] < 0.7 * w * h
+        ]
+        left = any(b[0] < x - 0.2 * b[2] and b[0] + b[2] < x + 0.5 * w for b in cut)
+        right = any(b[0] + b[2] > x + w + 0.2 * b[2] and b[0] > x + 0.5 * w for b in cut)
+        is_huge = bool(cut) and w * h > 3 * usual and not _has_text(ink, box)
+        if left and right or is_huge:
+            found.append(box)
+    return found
 
 
 def _outlined(gray: np.ndarray) -> list[Box]:
@@ -119,7 +208,7 @@ def _outlined(gray: np.ndarray) -> list[Box]:
     found = [box for wanted in _NODE_SIDES for box in _read(gray, wanted / side)]
     ink = fine_ink(gray)
     # Gaps go first, or a gap could stand in for a node that lies inside it.
-    boxes = _merge(_drop_gaps(ink, found))
+    boxes = _merge(_drop_gaps(gray, ink, found))
     for box in _merge(list(_read(gray, _SMALL_SIDE / side))):
         small = 0.28 * side < max(box[2:]) < 0.75 * side and _is_round(ink, box)
         if small and all(_shared(box, other) == 0.0 for other in boxes):
@@ -225,16 +314,18 @@ def _merge(boxes: list[Box]) -> list[Box]:
     return kept
 
 
-def _drop_gaps(ink: np.ndarray, boxes: list[Box]) -> list[Box]:
+def _drop_gaps(gray: np.ndarray, ink: np.ndarray, boxes: list[Box]) -> list[Box]:
     """Remove spaces between connectors, in diagrams where nodes have text in them."""
     written = [_has_text(ink, box) for box in boxes]
     if sum(written) < 0.4 * len(boxes) and sum(written) < 4:
         return boxes
-    # Small circles, for a start or an end, are often left empty.
+    empty = [box for box, text in zip(boxes, written, strict=True) if not text]
+    sure = [box for box, s in zip(empty, node_scores(gray, empty), strict=True) if s > _SURE]
+    # Small circles, for a start or an end, are often left empty, and so are diamonds.
     return [
         box
         for box, text in zip(boxes, written, strict=True)
-        if text or _is_round(ink, box) or _is_crossed_rectangle(ink, box)
+        if text or box in sure or _is_round(ink, box) or _is_crossed_rectangle(ink, box)
     ]
 
 

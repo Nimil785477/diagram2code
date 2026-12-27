@@ -13,20 +13,23 @@ predictor, `diagram2code image.png` and the web app use the same model on nodes 
 | `learned_image_model.json` | logistic, 28 geometry + 3 image features | the sample image can be decoded |
 | `learned_model.json` | logistic, 28 geometry features | no image, missing file, or SVG |
 | `../vision/node_model.json` | two layers, 288 hidden units, on a 24 × 24 view of a possible node | nodes are detected from the picture |
-| `../vision/shape_model.json` | two layers, 96 hidden units, on a 32 × 32 view of a node | the web app names the symbol of a node |
+| `../vision/shape_model.json` | two layers, 112 hidden units, on a 32 × 32 view of a node | the web app names the symbol of a node |
 
 All run on the CPU with NumPy only and give the same result every time.
 
 ## How a picture is read
 
 1. The picture is resized so that nodes are about 62 px high and lines about 3 px wide.
-2. Strokes are separated from the background. On photos and scans, faint printed lines are dropped.
+2. Drop shadows are taken out and strokes are separated from the background. On photos and scans, faint
+   printed lines are dropped.
 3. Straight lines between boxes are read directly. Other ink is traced from box to box by
    `connector_trace.py`, which handles elbows, shared trunks, curves, crossings and connectors that
    are interrupted by their own label.
 4. In hand-drawn pictures, strokes up to 7 px apart count as one connector, because the arrowhead is
    often not attached to its line.
 5. `arrowhead.py` scores every line end. The clearest end of a connector is the target.
+6. If no line in a chart ends in an arrowhead, lines run from the foot of a box to the top of the next
+   one, and leave a diamond at its sides.
 
 The image features are:
 
@@ -42,7 +45,7 @@ Reference edges are never read during prediction.
 - Hand-drawn pages are read less reliably than drawings made on a screen, above all crowded ones.
 - Connectors that overlap along the same stretch can be ambiguous, even to a person.
 - Connectors drawn through a third box are not followed.
-- Lines without an arrowhead get a direction by chance.
+- In charts without arrowheads, a line back to an earlier step may get the wrong direction.
 
 ## Training data and credits
 

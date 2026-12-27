@@ -14,7 +14,7 @@ from diagram2code.schema import Node
 from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
-from diagram2code.vision.preprocess import dark_on_light, flatten_to_bgr
+from diagram2code.vision.preprocess import flatten_to_bgr, to_gray
 from diagram2code.vision.read_colors import line_colors, read_colors
 from diagram2code.vision.read_context import Context, read_context
 from diagram2code.vision.shape_model import read_shapes
@@ -38,7 +38,7 @@ def detect(image: bytes) -> dict[str, Any]:
     if decoded is None:
         raise RequestError("This file is not an image that can be read. Try a PNG or JPEG.")
     bgr = flatten_to_bgr(decoded)
-    gray = dark_on_light(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+    gray = to_gray(bgr)
     nodes = detect_nodes(gray)
     if not nodes:
         raise RequestError("No boxes found. Use a picture where each step has a clear outline.")
@@ -52,7 +52,11 @@ def detect(image: bytes) -> dict[str, Any]:
     routes = trace_arrows(gray, nodes, edges)
     paths = {edge: route["path"] for edge, route in routes.items()}
     trails = {edge: route.pop("trail") for edge, route in routes.items()}
-    texts = extract_edge_labels(gray, nodes, edges, trails)
+    places: dict[tuple[int, int], tuple[int, int, int, int]] = {}
+    texts = extract_edge_labels(gray, nodes, edges, trails, places)
+    for edge, (x, y, w, h) in places.items():
+        if edge in routes:
+            routes[edge]["at"] = [round(x + w / 2), round(y + h / 2)]
     strokes = line_colors(bgr, [_along(path) for path in paths.values()])
     for route, color in zip(routes.values(), strokes, strict=True):
         if color:
@@ -65,8 +69,13 @@ def detect(image: bytes) -> dict[str, Any]:
         node.id: {"shape": shape, **look}
         for node, shape, look in zip(nodes, read_shapes(gray, boxes), colors, strict=True)
     }
-    letters = {i for i, look in looks.items() if look["shape"] in ("circle", "offpage")}
+    letters = {i for i, look in looks.items() if look["shape"] in ("circle", "offpage", "dot")}
     labels = _labels(bgr, nodes, letters)
+    for i, look in looks.items():  # a dark circle with a letter in it is not a junction
+        if look["shape"] == "dot" and re.fullmatch(r"[A-Z0-9]{1,2}", labels.get(i, "")):
+            look["shape"] = "circle"
+        elif look["shape"] == "dot":
+            labels.pop(i, None)
     routes |= {pair: {"omitted": True} for pair in context.skips}
     continued = _continued(looks, edges, labels)
     routes |= {pair: {"continued": True} for pair in continued}
@@ -274,6 +283,7 @@ def restyle(code: str, language: str, target: Any, look: dict, previous: Flow) -
     item.update(_checked(look, is_step))
     if item.get("kind", "straight") != was.get("kind", "straight"):
         item.pop("path", None)
+        item.pop("at", None)
     if language == "mermaid":
         changed = restyle_mermaid(code, target, item)
     elif is_step:

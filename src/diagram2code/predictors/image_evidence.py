@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from diagram2code.vision.dashes import join_dashed_connectors
-from diagram2code.vision.preprocess import dark_on_light, fine_ink, is_paper, page_lines, read_image
+from diagram2code.vision.preprocess import fine_ink, is_paper, page_lines, read_image, to_gray
 
 from .arrowhead import depth_inside, fill_hollow_heads, head_score, sample
 from .connector_trace import BOTH_ENDS, FAINT_HEAD, ConnectorTracer
@@ -45,7 +45,7 @@ def load_gray(image_path: str | Path | None) -> np.ndarray | None:
     if image_path is None or not Path(image_path).is_file():
         return None
     image = read_image(image_path)
-    return None if image is None else dark_on_light(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+    return None if image is None else to_gray(image)
 
 
 def load_ink_mask(image_path: str | Path | None) -> np.ndarray | None:
@@ -160,7 +160,7 @@ _STRAIGHT_INK = 0.9  # line ink needed before a pair counts as joined by a strai
 
 
 def image_features_by_pair(
-    ink: np.ndarray, nodes: list[dict[str, Any]], *, by_hand: bool = False
+    ink: np.ndarray, nodes: list[dict[str, Any]], *, by_hand: bool = False, paper: bool = False
 ) -> dict[tuple[str, str], list[float]]:
     """Image features for every ordered pair, in IMAGE_FEATURE_NAMES order.
 
@@ -186,13 +186,15 @@ def image_features_by_pair(
         if _line_ink(ink, nodes[a], nodes[b], nodes) >= _STRAIGHT_INK
     ]
     tracer = ConnectorTracer(ink, boxes, by_hand=by_hand)
+    # On photos faint heads are the rule, so there the clearest end counts instead.
+    no_heads = not paper and tracer.read_flow()
     links, spurious = tracer.links(straight)
     joined = set(straight) - spurious
     for a, b in joined:
         line, at_b, at_a = extract_image_features(ink, nodes[a], nodes[b], nodes, by_hand=by_hand)
         # Also read where the line really meets the boxes, and trust the clearer reading.
-        read_b, read_a = tracer.heads_between(a, b)
-        if abs(read_b - read_a) > abs(at_b - at_a):
+        read_b, read_a = (tracer.flow_between if no_heads else tracer.heads_between)(a, b)
+        if no_heads or abs(read_b - read_a) > abs(at_b - at_a):
             at_b, at_a = read_b, read_a
         clearest = max(at_a, at_b)
         if clearest >= FAINT_HEAD:
@@ -227,7 +229,8 @@ def read_connectors(
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=smooth)
         nodes = [{**node, "bbox": [v * scale for v in node["bbox"]]} for node in nodes]
     ink = fine_ink(gray)
-    return image_features_by_pair(ink, nodes, by_hand=paper or drawn_by_hand(ink, nodes))
+    by_hand = paper or drawn_by_hand(ink, nodes)
+    return image_features_by_pair(ink, nodes, by_hand=by_hand, paper=paper)
 
 
 def drawn_by_hand(ink: np.ndarray, nodes: list[dict[str, Any]]) -> bool:

@@ -11,9 +11,15 @@ import numpy as np
 
 _ONE_SHADE = 0.7  # part of a drawn image that is background of one shade
 _NO_GRAIN = 0.8  # part of a drawn image where neighbouring pixels are equal
+_LITTLE_GRAIN = 0.65  # the same for a drawing with three shades, saved as JPEG
 _PAGE_LINE = 0.45  # part of the free page width a line of ruled paper covers at least
-_MIN_PAGE_LINES = 2
+_MIN_PAGE_LINES = 4  # in one direction
 _FAINT = 0.2  # darkness of a mark next to the typical stroke, below which it is background
+_SHADE = (8, 110)  # how much darker than paper a shadow is at least, and its darkest level
+_DARKER = 6  # levels by which an outline is darker than the shadow it casts, at least
+_NEUTRAL = 14  # difference between the colour channels of a grey pixel, at most
+_MOSTLY = 0.3  # part of the upper left corner of a shadow that is grey, at most
+_MIN_SHADOWS = 2  # one alone may be anything
 _PEN_SHARE = 0.8  # where to cut between printed lines and pen, 1.0 being half way
 
 
@@ -50,12 +56,65 @@ def dark_on_light(gray: np.ndarray) -> np.ndarray:
     return 255 - gray if float(np.median(gray)) < 110 else gray
 
 
+def to_gray(bgr: np.ndarray) -> np.ndarray:
+    """The picture as every reader here expects it: dark strokes on light, without shadows."""
+    gray = dark_on_light(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+    return _without_shadows(gray, np.ptp(bgr.astype(np.int16), axis=2) <= _NEUTRAL)
+
+
+def _without_shadows(gray: np.ndarray, neutral: np.ndarray) -> np.ndarray:
+    """
+    The picture without the drop shadows of its boxes, which would count as part of them.
+
+    A shadow is a narrow grey band. Up and to the left of it there is a darker outline or box, and
+    down and to the right there is only paper.
+    """
+    if is_paper(gray):
+        return gray
+    paper = int(np.bincount(gray.ravel(), minlength=256).argmax())
+    if paper < 200:
+        return gray
+    reach = int(np.clip(round(max(gray.shape) / 110), 5, 15)) | 1
+    # Without thin strokes. What is left is flat colour: fills, solid marks and shadows.
+    flat = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((reach, reach), np.uint8))
+    flat = flat.astype(np.int16)
+    level = gray.astype(np.int16)
+    band = (flat < paper - _SHADE[0]) & (flat > _SHADE[1]) & (level > flat - 2 * _DARKER)
+    wide = np.ones((3 * reach + 4, 3 * reach + 4), np.uint8)
+    band &= neutral & (cv2.morphologyEx(band.astype(np.uint8), cv2.MORPH_OPEN, wide) == 0)
+    if not band.any():
+        return gray
+    above, below, blank = (np.zeros_like(band) for _ in range(3))
+    for step in range(1, 2 * reach + 6):
+        above[step:, step:] |= level[:-step, :-step] < flat[step:, step:] - _DARKER
+        below[:-step, :-step] |= level[step:, step:] < flat[:-step, :-step] - _DARKER
+        blank[:-step, :-step] |= level[step:, step:] > paper - 3
+    shadow = (band & above & blank & ~below).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(shadow, connectivity=8)
+    big = (stats[:, 2:4].max(axis=1) > 4 * reach) & (stats[:, 4] > 6 * reach)
+    # A shadow lies around the lower right of its box. Grey behind a word is there all around it.
+    _, areas, bounds, _ = cv2.connectedComponentsWithStats(band.astype(np.uint8), connectivity=8)
+    for i in np.flatnonzero(big):
+        x, y, _w, _h, _size = stats[i]
+        row = labels[y : y + stats[i, 3], x : x + stats[i, 2]] == i
+        area = int(np.bincount(areas[y : y + stats[i, 3], x : x + stats[i, 2]][row]).argmax())
+        x, y, w, h = bounds[area, :4]
+        corner = areas[y : y + int(0.3 * h) + 1, x : x + int(0.3 * w) + 1] == area
+        big[i] = corner.mean() < _MOSTLY
+    big[0] = False
+    if big.sum() < _MIN_SHADOWS:
+        return gray
+    soft = cv2.dilate(big[labels].astype(np.uint8), np.ones((reach, reach), np.uint8)) > 0
+    soft &= band & ~below
+    return np.where(soft, paper, gray).astype(np.uint8)
+
+
 def preprocess_bgr_to_bin(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     Pure preprocessing: takes a BGR image array and returns (gray, bin_img).
     Does NOT write anything to disk. Safe to use in --dry-run.
     """
-    gray = dark_on_light(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+    gray = to_gray(bgr)
     return gray, binarize(gray)
 
 
@@ -93,7 +152,16 @@ def is_paper(gray: np.ndarray) -> bool:
         return False
     around = np.ones((3, 3), np.uint8)
     grain = cv2.subtract(cv2.dilate(gray, around), cv2.erode(gray, around))
-    return float((grain <= 1).mean()) < _NO_GRAIN
+    even = float((grain <= 1).mean())
+    if even >= _NO_GRAIN:
+        return False
+    # A drawing with many filled boxes, saved as JPEG: a few shades, and little grain.
+    few = 0
+    for _ in range(3):
+        level = int(counts.argmax())
+        few += counts[max(level - 2, 0) : level + 3].sum()
+        counts[max(level - 2, 0) : level + 3] = 0
+    return even < _LITTLE_GRAIN or few < _ONE_SHADE * gray.size
 
 
 def pen_strokes(gray: np.ndarray) -> np.ndarray:
@@ -118,7 +186,9 @@ def page_lines(
     """
     outside = np.ones(ink.shape, dtype=bool)
     for x, y, w, h in boxes:
-        outside[max(int(y), 0) : int(y + h) + 1, max(int(x), 0) : int(x + w) + 1] = False
+        # With some room: a box may be found a little smaller than its outline.
+        top, left = max(int(y) - 4, 0), max(int(x) - 4, 0)
+        outside[top : int(y + h) + 5, left : int(x + w) + 5] = False
     found = []
     for lines, free in ((ink, outside), (ink.T, outside.T)):
         bare = lines & free
@@ -127,11 +197,11 @@ def page_lines(
         starts, ends = bare[:, :edge].any(axis=1), bare[:, -edge:].any(axis=1)
         rows = np.flatnonzero((inked > _PAGE_LINE) & starts & ends)
         groups = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(rows) else []
-        found.append([group for group in groups if len(group) <= 5])
+        thin = [group for group in groups if len(group) <= 5]
+        # Frames around steps, and an arrow between them, can look like a few such lines.
+        found.append(thin if len(thin) >= _MIN_PAGE_LINES else [])
 
     mask = np.zeros(ink.shape, dtype=bool)
-    if sum(len(groups) for groups in found) < _MIN_PAGE_LINES:
-        return mask
     for groups, lines, out in zip(found, (ink, ink.T), (mask, mask.T), strict=True):
         for group in groups:
             top, bottom = max(group[0] - 1, 0), min(group[-1] + 1, len(lines) - 1)

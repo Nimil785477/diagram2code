@@ -23,6 +23,8 @@ _ASPECT = 3.6  # length of a bar next to its thickness, at least
 _APART = (4, 22)  # px between the two lines of parallel mode
 _THIN = 7  # px, thickness of one of these lines, at most, with the lean of a pen
 _DOT = (13, 30)  # px, size of a junction dot
+_FULL = 0.94  # part of a solid shape, without its rim, that is dark
+_TINY = 12  # px, size below which that says nothing
 _CLEAR = 9.0  # px between such a dot and the nearest node
 
 
@@ -142,16 +144,21 @@ def _pairs(ink: np.ndarray, _around: np.ndarray) -> list[Box]:
 
 def _dots(solid: np.ndarray, ink: np.ndarray) -> list[Box]:
     """Solid round dots where three or more lines meet."""
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-    body = cv2.morphologyEx(solid, cv2.MORPH_OPEN, disc)
-    count, _, stats, _ = cv2.connectedComponentsWithStats(body)
-    boxes = []
-    for x, y, w, h, area in stats[1:count].tolist():
+    found = []
+    for side in (9, 13):  # the second one takes off arrowheads that touch a dot
+        disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side))
+        body = cv2.morphologyEx(solid, cv2.MORPH_OPEN, disc)
+        count, _, stats, _ = cv2.connectedComponentsWithStats(body)
+        found += [(*row, 0.4 if side == 9 else 0.62) for row in stats[1:count].tolist()]
+    boxes: list[Box] = []
+    for x, y, w, h, area, most in found:
+        if any(not _apart((x, y, w, h), other) for other in boxes):
+            continue
         if not (_DOT[0] <= max(w, h) <= _DOT[1] and max(w, h) <= 1.3 * min(w, h)):
             continue
         if not 0.68 < area / (w * h) < 0.9:
             continue
-        if not is_disc(solid, x + (w - 1) / 2, y + (h - 1) / 2, max(w, h) / 2):
+        if not is_disc(solid, x + (w - 1) / 2, y + (h - 1) / 2, max(w, h) / 2, most):
             continue
         angle = np.linspace(0, 2 * np.pi, 72, endpoint=False)
         reach = max(w, h) / 2 + 5
@@ -163,15 +170,19 @@ def _dots(solid: np.ndarray, ink: np.ndarray) -> list[Box]:
     return boxes
 
 
-def is_disc(solid: np.ndarray, x: float, y: float, radius: float) -> bool:
-    """True for a disc. An arrowhead has corners that reach out of it."""
+def is_disc(solid: np.ndarray, x: float, y: float, radius: float, most: float = 0.4) -> bool:
+    """
+    True for a disc. An arrowhead has corners that reach out of it.
+
+    `most` is how much of the ring around it may be dark, from lines that end there.
+    """
     reach = int(radius + 6)
     left, top = max(int(x) - reach, 0), max(int(y) - reach, 0)
     window = solid[top : int(y) + reach + 1, left : int(x) + reach + 1]
     rows, columns = np.indices(window.shape)
     away = np.hypot(columns + left - x, rows + top - y)
     ring = (away > radius + 1.5) & (away <= radius + 4)
-    return window[away <= radius - 1].mean() > 0.93 and window[ring].mean() < 0.4
+    return window[away <= radius - 1].mean() > 0.93 and window[ring].mean() < most
 
 
 def solid_shape(gray: np.ndarray, box: Box) -> str | None:
@@ -184,9 +195,13 @@ def solid_shape(gray: np.ndarray, box: Box) -> str | None:
     paper = float(np.percentile(gray, 80))
     dark = float(np.percentile(gray, 0.5))
     solid = float((inside < paper - _DARK * (paper - dark)).mean())
-    if long >= 2.6 * short and solid > 0.72:
+    rim = max(short // 5, 1)
+    core = inside[rim : h - rim, rim : w - rim]
+    # Words in a dark box are light.
+    full = core.size == 0 or float((core < paper - _DARK * (paper - dark)).mean()) > _FULL
+    if long >= 2.6 * short and solid > 0.72 and full:
         return "bar"
-    if long <= 1.35 * short and solid > 0.62:
+    if long <= 1.35 * short and solid > 0.62 and (full or short < _TINY):
         return "dot"
     if long >= 4 * short:
         lines = inside if w >= h else inside.T

@@ -20,6 +20,13 @@ INPUTS = SIDE * SIDE + 3
 
 # Shapes in nearly every chart. A rare one has to be clear before it is believed.
 _USUAL = {"process", "round", "terminator", "oval", "circle", "decision", "data"}
+_MARK = 0.5  # short side of a bar or dot next to that of a usual node, at most
+# Boxes that differ only in their corners. The size of a corner is a part of the short side.
+_BOXES = {"process", "round", "terminator"}
+_SQUARE = 0.09  # below this a corner is square
+_PILL = (0.27, 0.33)  # between these the model tells a rounded box from a pill
+_UNEVEN = 0.12  # difference between the corners of one box, at most
+_VISIBLE = 14  # levels between the page and an outline or fill
 _HEAD_START = 1.5  # added to the score of a usual shape on a photo, as a logarithm
 
 
@@ -47,9 +54,18 @@ def read_shapes(gray: np.ndarray, boxes: list) -> list[str]:
     score = logits(layers, views(gray, np.array(boxes, np.float32), SIDE, MARGIN))
     start = _HEAD_START if is_paper(gray) else 0.0
     score += np.array([start if shape in _USUAL else 0.0 for shape in shapes])
+    named = [_by_width(shapes[i], box) for i, box in zip(score.argmax(axis=1), boxes, strict=True)]
+    if not is_paper(gray):
+        named = [
+            _by_corners(gray, box, shape) if shape in _BOXES else shape
+            for shape, box in zip(named, boxes, strict=True)
+        ]
+    # A box in a dark colour is solid too, but not as thin as a bar.
+    usual = float(np.percentile([min(box[2:]) for box in boxes], 75))
+    small = [min(box[2:]) < _MARK * usual or len(boxes) < 3 for box in boxes]
     named = [
-        solid_shape(gray, box) or _by_width(shapes[i], box)
-        for i, box in zip(score.argmax(axis=1), boxes, strict=True)
+        (solid_shape(gray, box) if thin else None) or shape
+        for shape, box, thin in zip(named, boxes, small, strict=True)
     ]
     if "circle" in named:
         ink = fine_ink(gray)
@@ -58,6 +74,43 @@ def read_shapes(gray: np.ndarray, boxes: list) -> list[str]:
             for shape, box in zip(named, boxes, strict=True)
         ]
     return named
+
+
+def _by_corners(gray: np.ndarray, box, shape: str) -> str:
+    """Square, rounded or pill, by how far in from each corner of the box its outline is met."""
+    x, y, w, h = (float(v) for v in box)
+    room = 0.12 * min(w, h) + 2
+    left, top = int(max(x - room, 0)), int(max(y - room, 0))
+    part = gray[top : int(y + h + room) + 1, left : int(x + w + room) + 1]
+    page = int(np.bincount(gray.ravel(), minlength=256).argmax())
+    drawn = np.abs(part.astype(np.int16) - page) > _VISIBLE
+    rows, columns = _straight_sides(drawn), _straight_sides(drawn.T)
+    if rows is None or columns is None:
+        return shape
+    side = min(rows[1] - rows[0], columns[1] - columns[0]) + 1
+    ways_in = []
+    for row, down in ((rows[0], 1), (rows[1], -1)):
+        for column, right in ((columns[0], 1), (columns[1], -1)):
+            steps = np.arange(side // 2)
+            met = np.flatnonzero(drawn[row + down * steps, column + right * steps])
+            ways_in.append((met[0] if len(met) else side) / side / (1 - 0.5**0.5))
+    if np.ptp(ways_in) > _UNEVEN:  # drawn by hand, or something lies over a corner
+        return shape
+    radius = float(np.median(ways_in))
+    if radius < _SQUARE:
+        return "process"
+    if shape != "process" and _PILL[0] < radius < _PILL[1]:
+        return shape
+    return "round" if radius < np.mean(_PILL) else "terminator"
+
+
+def _straight_sides(drawn: np.ndarray) -> tuple[int, int] | None:
+    """First and last row that is drawn between the corners and the middle, where arrows are."""
+    wide = drawn.shape[1]
+    parts = [slice(int(a * wide), int(b * wide) + 1) for a, b in ((0.22, 0.36), (0.64, 0.78))]
+    full = np.concatenate([drawn[:, part] for part in parts], axis=1).mean(axis=1) > 0.6
+    found = np.flatnonzero(full)
+    return (int(found[0]), int(found[-1])) if len(found) > 1 else None
 
 
 def _has_tail(ink: np.ndarray, box) -> bool:

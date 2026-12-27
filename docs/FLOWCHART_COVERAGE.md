@@ -79,8 +79,9 @@ less on charts in another style.
 
 | | |
 | --- | --- |
-| Drawings with every step and arrow right | 415 of 416 |
-| Symbols named correctly | 99.6% |
+| Drawings with every step and arrow right | 414 of 416 |
+| The same for longer charts with nested decisions, retries and joins | 295 of 312 |
+| Symbols named correctly | 99.7%, and 98.4% in the longer charts |
 
 For 104 of these drawings the code was also run and compared with the reference chart. It took the right
 steps for 103 of them. Real handwriting is much harder: about one arrow in three is wrong or missing.

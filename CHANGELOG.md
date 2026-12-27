@@ -33,6 +33,9 @@
   steps, connectors with the same letter, notes, groups, lanes and legends.
 - `diagram2code check` and **Test code** in the web app. They run the code and compare every way
   through it with the chart.
+- Charts without arrowheads. Lines run from the foot of a step to the top of the next one, and leave a
+  diamond at its sides.
+- Drop shadows are taken out before a picture is read.
 - CI check that installs the built wheel and runs a benchmark from it.
 
 ### Changed
@@ -59,6 +62,15 @@
 ### Fixed
 - Code for a fork started one of its branches instead of all of them. A join now waits for all
   branches.
+- Boxes in a dark colour were named fork bars, and a little too small, so that the tip of a diamond
+  could pass for an arrowhead.
+- A line back to an earlier step, next to a straight arrow between the same two steps, lost its way and
+  its text.
+- Text beside an arrow is drawn where it stands in the picture. Answers written on a line are read.
+- **Show the original picture** cut off everything outside the steps that were found.
+- The space between two branches that meet again was taken for a step.
+- An `o` beside an arrow was taken for a step with some versions of OpenCV.
+- Arrows between steps in coloured frames were taken for the lines of ruled paper.
 - Triangles, databases, disks and displays were often missed or took another name.
 - Specks on paper are no longer taken for steps.
 - Triangles (merge, extract), collate and sort symbols are found in pictures.

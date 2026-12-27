@@ -16,11 +16,15 @@ from diagram2code.schema import Node
 from diagram2code.vision.preprocess import fine_ink
 
 _LETTER_HEIGHT = 34  # px, a size Tesseract reads well
-_OPPOSITE = {"yes": "no", "no": "yes"}
+_OPPOSITE = {"yes": "no", "true": "false", "y": "n"}
+_OPPOSITE |= {no: yes for yes, no in _OPPOSITE.items()}
 _NEARLY = {
     "yes": re.compile(r"[yv][eaocpr][scear5]|[yv]es|es|yes[a-z]"),
     "no": re.compile(r"n[oan0ce]|[mh]o|ino|non"),
+    "true": re.compile(r"[tifl]?ru[ecs]"),
+    "false": re.compile(r"f[ao][l.]?[s.]?e|[ft]al[s5]e|fals"),
 }
+_LETTER = (0.4, 1.3)  # width of a lone letter next to its height
 _SURE = 45  # of 100, for text beside arrows. Bits of lines are easily taken for a letter there
 
 
@@ -132,12 +136,14 @@ def extract_edge_labels(
     nodes: list[Node],
     edges: list[tuple[int, int]],
     trails: dict[tuple[int, int], np.ndarray] | None = None,
+    places: dict[tuple[int, int], tuple[int, int, int, int]] | None = None,
 ) -> dict[tuple[int, int], str]:
     """
     Text and signs beside arrows, such as Yes, 3 days or >= 10: {(source, target): text}.
 
     `gray` has dark strokes on a light background. `trails` are points along the arrows, where
     known. The arrows are taken out of the picture first, because text often touches them.
+    `places` is filled with the box of every text that is found.
     Returns {} if OCR is not available.
     """
     if not edges:
@@ -162,12 +168,13 @@ def extract_edge_labels(
                 near.append((distance, word, edge))
 
     found: dict[tuple[int, int], str] = {}
+    words: dict[tuple[int, int], tuple[int, int, int, int]] = {}
     used: set[tuple[int, int, int, int]] = set()
     for _, word, edge in sorted(near):
         if word in used or edge in found:
             continue
         x, y, w, h = word
-        crop = gray[max(y - 3, 0) : y + h + 3, max(x - 3, 0) : x + w + 3]
+        crop = _without_stubs(gray[max(y - 3, 0) : y + h + 3, max(x - 3, 0) : x + w + 3])
         lines = max(round(h / max(0.45 * side, 1)), 1)
         zoom = float(np.clip(_LETTER_HEIGHT * lines / h, 0.5, 5.0))
         crop = cv2.resize(crop, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
@@ -177,16 +184,41 @@ def extract_edge_labels(
             return {}
         used.add(word)
         text = _arrow_text(text)
-        if text:
-            found[edge] = _answer(text) if ways_out[edge[0]] > 1 else text
+        if not text and ways_out[edge[0]] == 2 and _LETTER[0] * h < w < _LETTER[1] * h:
+            text = _arrow_text(_read(crop, "--psm 10") or "")  # a lone Y or N
+            text = text if text in ("Y", "N") else ""
+        if text or ways_out[edge[0]] == 2:
+            found[edge] = _answer(text) if text and ways_out[edge[0]] > 1 else text
+            words[edge] = word
     for (source, target), text in list(found.items()):
-        # Next to a clear Yes, a stray letter or two on the only other way out is a No.
+        # Next to a clear Yes, a word that cannot be read on the only other way out is a No.
         others = [e for e in edges if e[0] == source and e[1] != target]
         known = found.get(others[0], "") if len(others) == 1 else ""
-        if known.lower() in _OPPOSITE and len(text) <= 2 and text.lower() not in _OPPOSITE:
+        is_part = len(known) > 1 and len(text) == 1 or text.lower() not in _OPPOSITE
+        if known.lower() in _OPPOSITE and len(text) <= 2 and is_part:
             answer = _OPPOSITE[known.lower()]
-            found[(source, target)] = answer.capitalize() if known[0].isupper() else answer
+            is_loud = known.isupper() and len(known) > 1
+            answer = answer.upper() if is_loud else answer
+            found[(source, target)] = (
+                answer[0].upper() + answer[1:] if known[0].isupper() else answer
+            )
+    found = {edge: text for edge, text in found.items() if text}
+    if places is not None:
+        places.update({edge: words[edge] for edge in found})
     return found
+
+
+def _without_stubs(crop: np.ndarray) -> np.ndarray:
+    """A word without the ends of the line that it is written on, which reach in from the sides."""
+    ink = (crop < int(crop.max()) - 40).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    height, width = crop.shape
+    clean = crop.copy()
+    for i in range(1, count):
+        x, _, w, h, _ = stats[i]
+        if (x == 0 or x + w == width) and h < 0.4 * height:
+            clean[cv2.dilate((labels == i).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 255
+    return clean
 
 
 def read_words(gray: np.ndarray, side: float) -> str:
@@ -238,23 +270,31 @@ def _without_lines(gray: np.ndarray, trails: Iterable[np.ndarray], reach: float)
     """
     ink = fine_ink(gray).astype(np.uint8)
     depth = cv2.distanceTransform(ink, cv2.DIST_L2, 3)
-    _, strokes = cv2.connectedComponents(ink, connectivity=8)
+    _, strokes, sizes, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     lines = np.zeros(gray.shape, np.uint8)
+    letters = np.zeros(gray.shape, bool)
     for trail in trails:
         points = np.rint(trail).astype(np.int32)
         inside = (points >= 0).all(axis=1) & (points < gray.shape[::-1]).all(axis=1)
         points = points[inside]
-        if not len(points):
+        if len(points) < 6:
             continue
         at = (points[:, 1], points[:, 0])
         width = max(int(round(2 * float(np.median(depth[at])))) + 2, 3)
         cv2.polylines(lines, [points.reshape(-1, 1, 2)], False, 1, width)
+        # A word may be written on the line, which stops before it and goes on after it.
+        ends = strokes[(points[[0, 2, 4, -5, -3, -1], 1], points[[0, 2, 4, -5, -3, -1], 0])]
+        for stroke in np.setdiff1d(strokes[at], [0, *ends]):
+            left, top, wide, high, _ = sizes[stroke]
+            if high <= 1.3 * reach and wide <= 2.2 * reach and max(wide, high) > 1.6 * width:
+                letters |= strokes == stroke
         x, y = points[-1]
         window = np.s_[
             max(y - int(reach), 0) : y + int(reach), max(x - int(reach), 0) : x + int(reach)
         ]
         mine = np.isin(strokes[window], np.setdiff1d(strokes[at], [0])).astype(np.uint8)
         lines[window] |= cv2.dilate(mine, np.ones((3, 3), np.uint8))
+    lines[letters] = 0
     page = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
     return np.where(lines > 0, page, gray)
 
@@ -300,7 +340,7 @@ def _loose_words(
     words = [
         (int(x), int(y), int(w), int(h))
         for x, y, w, h, _ in stats[1:count]
-        if h >= max(0.06 * side, 6) and w >= 0.5 * h and w <= 5 * side
+        if h >= max(0.06 * side, 5) and w >= 0.5 * h and w <= 5 * side
     ]
     return _lines_together(sorted(words, key=lambda word: word[1]))
 
