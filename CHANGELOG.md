@@ -31,6 +31,12 @@
 - CI check that installs the built wheel and runs a benchmark from it.
 
 ### Changed
+- The licence is now the [PolyForm Shield License 1.0.0](LICENSE) instead of the MIT License. Use stays
+  free, also at work. Competing products are not allowed. Copies published earlier under the MIT
+  License, up to version 0.1.8, stay under it. See the [notices](NOTICE.md).
+- The README is shorter. The [command line](docs/CLI.md) and the [benchmarks](docs/BENCHMARKS.md)
+  have their own pages.
+- Building from source needs setuptools 77.0.3 or newer.
 - `diagram2code image.png` and the `vision` predictor now read edges with the learned model instead
   of the old contour heuristic. `vision` scored 0 on the generated benchmarks before.
 - `learned` is trained with some flipped and turned samples, so it handles right-to-left and

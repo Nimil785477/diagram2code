@@ -1,32 +1,18 @@
 # Contributing to diagram2code
 
-Thank you for your interest in this project.
+## Reports and ideas
 
-## Current Status
+Please open an [issue](https://github.com/Nimil785477/diagram2code/issues) for
 
-This project is actively developed and currently in a focused development phase:
-- Core architecture is still evolving
-- Benchmarking and predictor performance are the main priorities
-- Major design decisions are still being finalized
+- a picture that is read wrongly. Attach it only if you may share it
+- a bug, with the steps that lead to it
+- an idea, or a use you have for the app
 
-## Contribution Policy (Important)
+## Pull requests
 
-At this stage, external contributions are **not actively accepted**.
+Pull requests are not accepted for now. diagram2code has one author, Kazi Samiul Islam, and one
+[licence](LICENSE). Code by others would need an agreement about both first.
 
-This is intentional to:
-- maintain architectural consistency
-- ensure benchmark reproducibility
-- avoid fragmentation during critical development phases
+## Security
 
-## What You Can Do
-
-You are welcome to:
-- open issues for bugs or unexpected behavior
-- suggest improvements or ideas
-- discuss use cases or real-world applications
-
-## Future Contributions
-
-Once the project reaches a more stable phase, contribution guidelines will be expanded and pull requests will be welcomed.
-
-Thank you for your understanding.
+Do not put a security problem in a public issue. Open an issue that only asks for a private contact.
