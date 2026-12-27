@@ -19,6 +19,8 @@ d2c-test/
 venv/
 venv_test/
 .env/
+d2c-datasets/
+claude outputs/
 
 # Local datasets / generated outputs
 FlowLearn/
@@ -28,3 +30,4 @@ out/
 .dev/
 
 notes/
+
