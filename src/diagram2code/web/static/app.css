@@ -215,43 +215,57 @@ body {
 }
 
 .shape {
-  fill: var(--sheet);
-  stroke: var(--ink);
-  stroke-width: 2;
+  fill: var(--fill, var(--sheet));
+  stroke: var(--stroke, var(--ink));
+  stroke-width: var(--pen, 2);
+  stroke-linejoin: round;
 }
 
-.step {
+.inner {
+  fill: none;
+  stroke: var(--stroke, var(--ink));
+  stroke-width: var(--pen, 2);
+}
+
+.halo {
+  fill: none;
+  stroke: none;
+  stroke-width: calc(var(--pen, 2) * 6);
+  stroke-linejoin: round;
+}
+
+.step,
+.way {
   cursor: pointer;
 }
 
-.step:focus-visible {
+.step:focus-visible,
+.way:focus-visible {
   outline: none;
 }
 
 .step:hover .shape,
 .step:focus-visible .shape {
-  stroke: var(--line);
-  stroke-width: 3;
+  stroke-width: calc(var(--pen, 2) * 1.75);
 }
 
-.step.is-here .shape {
-  fill: var(--marker);
+.halo.is-here {
+  stroke: var(--marker);
 }
 
-.step.is-new .shape {
+.halo.is-new {
   animation: appear 0.9s ease-out;
 }
 
 @keyframes appear {
   from {
-    fill: var(--marker);
-    stroke-width: 6;
+    stroke: var(--marker);
   }
 }
 
 .step text,
 .way text {
-  fill: var(--ink);
+  fill: var(--text, var(--ink));
   font-family: var(--lettering);
   text-anchor: middle;
   dominant-baseline: central;
@@ -260,18 +274,82 @@ body {
 
 .way path {
   fill: none;
-  stroke: var(--line);
-  stroke-width: 2;
+}
+
+.way .line {
+  stroke: var(--line-color, var(--ink));
+  stroke-width: var(--pen, 2);
+}
+
+.way .grip {
+  stroke: transparent;
+  stroke-width: calc(var(--pen, 2) * 7);
+  stroke-linejoin: round;
+}
+
+.way.is-here .grip {
+  stroke: var(--marker);
+}
+
+.way:hover .line,
+.way:focus-visible .line {
+  stroke-width: calc(var(--pen, 2) * 1.75);
 }
 
 .way text {
+  fill: var(--ink);
   stroke: var(--sheet);
-  stroke-width: 5;
+  stroke-width: calc(var(--pen, 2) * 2.5);
   paint-order: stroke;
 }
 
 .tip {
-  fill: var(--line);
+  fill: var(--ink);
+}
+
+.on-dark .way text {
+  fill: #fff;
+  stroke: #16233b;
+}
+
+.on-dark .way .line {
+  stroke: var(--line-color, #fff);
+}
+
+.on-dark .shape,
+.on-dark .inner {
+  stroke: var(--stroke, #fff);
+}
+
+.styler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--rule);
+  background: var(--film);
+}
+
+.styler input[type="color"] {
+  width: 40px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  cursor: pointer;
+}
+
+.styler input[type="text"] {
+  width: 12ch;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
 }
 
 .is-stale .canvas {
@@ -414,7 +492,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step.is-new .shape {
+  .halo.is-new {
     animation: none;
   }
 }

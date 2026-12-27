@@ -8,6 +8,7 @@ const page = {
   picture: null, // { url, size } of the opened image
   drafts: {}, // code per language, with the shape of the flow it belongs to
   here: null, // the step the caret is in
+  styled: null, // what the look controls change: { step: id } or { arrow: [from, to] }
   problemLine: 0,
   turn: 0, // only the newest answer counts
 };
@@ -81,9 +82,10 @@ async function openPicture(file) {
     if (page.picture) URL.revokeObjectURL(page.picture.url);
     page.picture = { url: URL.createObjectURL(png), size: found.size };
     page.drafts = {};
-    page.here = null;
+    page.here = page.styled = null;
     setCode(written.code);
     show(written.flow);
+    if (hasLook(written.flow)) say("code-note", LIMITS[page.language]);
     say("diagram-note", `${describe(written.flow)} Double-click a step to name it.`);
   } catch (error) {
     if (turn === page.turn) say("diagram-note", error.message, true);
@@ -150,16 +152,33 @@ function make(tag, attributes = {}, text) {
 
 const middle = ([x, y, w, h]) => [x + w / 2, y + h / 2];
 
-/** Where the line from the middle of a step towards a point leaves its outline. */
-function edgeOf(step, [px, py]) {
+/** Where a ray from a point crosses the outline of a step first. Null if it misses. */
+function meet(step, [px, py], [dx, dy]) {
+  const [x, y] = step.bbox;
+  let nearest = null;
+  for (let i = 1; i < step.rim.length; i++) {
+    const [ax, ay] = [step.rim[i - 1][0] + x, step.rim[i - 1][1] + y];
+    const [ex, ey] = [step.rim[i][0] + x - ax, step.rim[i][1] + y - ay];
+    const cross = dx * ey - dy * ex;
+    if (Math.abs(cross) < 1e-9) continue;
+    const along = ((ax - px) * ey - (ay - py) * ex) / cross;
+    const beside = ((ax - px) * dy - (ay - py) * dx) / cross;
+    if (along > 0 && beside >= 0 && beside <= 1 && (nearest === null || along < nearest)) nearest = along;
+  }
+  return nearest === null ? null : [px + dx * nearest, py + dy * nearest];
+}
+
+/** Where the line from a point to the middle of a step reaches its outline. */
+function edgeOf(step, from) {
   const [cx, cy] = middle(step.bbox);
-  const [dx, dy] = [px - cx, py - cy];
-  const [w, h] = [step.bbox[2] / 2, step.bbox[3] / 2];
-  if (!dx && !dy) return [cx, cy];
-  const reach = step.isChoice
-    ? 1 / (Math.abs(dx) / w + Math.abs(dy) / h)
-    : Math.min(dx ? w / Math.abs(dx) : Infinity, dy ? h / Math.abs(dy) : Infinity);
-  return [cx + dx * reach, cy + dy * reach];
+  return meet(step, from, [cx - from[0], cy - from[1]]) || [cx, cy];
+}
+
+/** The end of a way through the picture, moved from the box of a step onto its outline. */
+function endAt(step, end, before) {
+  const found = meet(step, before, [end[0] - before[0], end[1] - before[1]]);
+  const isNear = found && Math.hypot(found[0] - end[0], found[1] - end[1]) < 0.8 * Math.max(...step.bbox.slice(2));
+  return isNear ? found : edgeOf(step, before);
 }
 
 function crosses([ax, ay], [bx, by], [x, y, w, h]) {
@@ -170,13 +189,61 @@ function crosses([ax, ay], [bx, by], [x, y, w, h]) {
   return false;
 }
 
-/** An arrow: straight if it can be, bent if a step is in the way or an arrow runs back. */
-function route(from, to, flow) {
+/** A smooth line through all points. */
+function smooth(points) {
+  const at = (i) => points[Math.min(Math.max(i, 0), points.length - 1)];
+  let d = `M${points[0]}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [p, a, b, q] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    d += ` C${a[0] + (b[0] - p[0]) / 6},${a[1] + (b[1] - p[1]) / 6} ${b[0] - (q[0] - a[0]) / 6},${b[1] - (q[1] - a[1]) / 6} ${b}`;
+  }
+  return d;
+}
+
+/** The point halfway along a line of points. */
+function halfway(points) {
+  const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  let left = lengths.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < lengths.length; i++) {
+    if (left <= lengths[i] && lengths[i]) {
+      const share = left / lengths[i];
+      return [0, 1].map((k) => points[i][k] + (points[i + 1][k] - points[i][k]) * share);
+    }
+    left -= lengths[i];
+  }
+  return points[0];
+}
+
+/** An arrow with square corners between two steps. */
+function squareWay(from, to) {
+  const [a, b] = [middle(from.bbox), middle(to.bbox)];
+  const gapX = Math.abs(b[0] - a[0]) - (from.bbox[2] + to.bbox[2]) / 2;
+  const gapY = Math.abs(b[1] - a[1]) - (from.bbox[3] + to.bbox[3]) / 2;
+  if (gapX > 20 && gapY > -10 && gapY < 20) {
+    const x = (a[0] + b[0]) / 2;
+    return [a, [x, a[1]], [x, b[1]], b];
+  }
+  if (gapX > 0 && gapY > 0) return [a, [b[0], a[1]], b];
+  const y = (a[1] + b[1]) / 2;
+  return [a, [a[0], y], [b[0], y], b];
+}
+
+/** An arrow: the way it takes in the picture, or a clear one if there is no picture. */
+function route(edge, from, to, flow) {
   const [a, b] = [middle(from.bbox), middle(to.bbox)];
   if (from === to) {
     const [x, y, w] = from.bbox;
     const right = x + w;
     return { d: `M${right - 24},${y} C${right - 24},${y - 44} ${right + 44},${y - 20} ${right},${y + 18}`, at: [right + 14, y - 26] };
+  }
+  let points = edge.path?.length > 1 ? edge.path : edge.kind === "elbow" ? squareWay(from, to) : null;
+  if (points) {
+    points = points.map((p) => [...p]);
+    const last = points.length - 1;
+    points[0] = endAt(from, points[0], points[1]);
+    points[last] = endAt(to, points[last], points[last - 1]);
+    const d = edge.kind === "curved" ? smooth(points) : `M${points.join(" L")}`;
+    return { d, at: halfway(points) };
   }
   const others = flow.nodes.filter((n) => n !== from && n !== to);
   const runsBack = flow.edges.some((e) => e.from === to.id && e.to === from.id);
@@ -188,7 +255,7 @@ function route(from, to, flow) {
   ];
   const isClear = (point) =>
     !others.some((n) => crosses(a, point, n.bbox) || crosses(point, b, n.bbox));
-  let via = runsBack ? bend(34) : null;
+  let via = runsBack ? bend(34) : edge.kind === "curved" ? bend(Math.min(0.35 * length, 90)) : null;
   if (!via && others.some((n) => crosses(a, b, n.bbox))) {
     const tries = [70, -70, 120, -120, 180, -180, 250, -250].map(bend);
     via = tries.find(isClear) || tries[0];
@@ -201,6 +268,24 @@ function route(from, to, flow) {
   const at = [0, 1].map((i) => start[i] / 4 + via[i] / 2 + end[i] / 4);
   return { d: `M${start} Q${via} ${end}`, at };
 }
+
+/** A CSS colour as [r, g, b], or null. */
+const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+function rgb(color) {
+  if (!color || !CSS.supports("color", color)) return null;
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillStyle = color;
+  probe.fillRect(0, 0, 1, 1);
+  return [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+}
+const isDark = (color) => {
+  const parts = rgb(color);
+  return parts !== null && 0.3 * parts[0] + 0.59 * parts[1] + 0.11 * parts[2] < 120;
+};
+const toHex = (color) => {
+  const parts = rgb(color);
+  return parts && `#${parts.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+};
 
 function wrap(label, limit) {
   const lines = [""];
@@ -221,52 +306,93 @@ function show(flow) {
   const focused = document.activeElement?.closest?.(".step")?.dataset.id;
   const byId = Object.fromEntries(flow.nodes.map((n) => [n.id, n]));
   const exits = (id) => flow.edges.filter((e) => e.from === id).length;
-  flow.nodes.forEach((n) => (n.isChoice = exits(n.id) > 1));
+  const look = flow.look || {};
+  flow.nodes.forEach((n) => {
+    n.drawn = n.shape || (exits(n.id) > 1 ? "decision" : "process");
+    n.strokes = strokesOf(n.drawn, n.bbox[2], n.bbox[3]);
+    n.rim = n.strokes[0];
+  });
 
-  const left = Math.min(...flow.nodes.map((n) => n.bbox[0])) - 50;
-  const top = Math.min(...flow.nodes.map((n) => n.bbox[1])) - 60;
-  const right = Math.max(...flow.nodes.map((n) => n.bbox[0] + n.bbox[2])) + 50;
-  const bottom = Math.max(...flow.nodes.map((n) => n.bbox[1] + n.bbox[3])) + 40;
+  const corners = [
+    ...flow.nodes.flatMap(({ bbox: [x, y, w, h] }) => [[x, y], [x + w, y + h]]),
+    ...flow.edges.flatMap((e) => e.path || []),
+  ];
+  const [xs, ys] = [corners.map((p) => p[0]), corners.map((p) => p[1])];
+  const [left, right] = [Math.min(...xs) - 50, Math.max(...xs) + 50];
+  const [top, bottom] = [Math.min(...ys) - 60, Math.max(...ys) + 40];
   canvas.setAttribute("viewBox", `${left} ${top} ${right - left} ${bottom - top}`);
 
   const heights = flow.nodes.map((n) => n.bbox[3]).sort((a, b) => a - b);
   const size = Math.max(9, Math.min(heights[heights.length >> 1] * 0.27, 40));
+  canvas.style.setProperty("--pen", Math.max(1.5, size * 0.125));
   const parts = [make("defs")];
-  const tip = make("marker", { id: "tip", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto" });
-  tip.append(make("path", { class: "tip", d: "M0,0 L10,5 L0,10 z" }));
-  parts[0].append(tip);
+  const tips = new Map();
+  /** An arrowhead in the colour of its line. */
+  const tipFor = (color) => {
+    if (!tips.has(color)) {
+      const id = `tip${tips.size}`;
+      const tip = make("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto" });
+      tip.append(make("path", { class: "tip", d: "M0,0 L10,5 L0,10 z" }));
+      if (color || isDark(look.page)) tip.firstChild.style.fill = color || "white";
+      parts[0].append(tip);
+      tips.set(color, id);
+    }
+    return `url(#${tips.get(color)})`;
+  };
+  canvas.style.background = look.page || "";
+  canvas.classList.toggle("on-dark", isDark(look.page));
   if (page.picture) {
     const [width, height] = page.picture.size;
     parts.push(make("image", { class: "picture", href: page.picture.url, width, height }));
   }
 
+  const glow = make("g");
+  parts.push(glow);
   for (const edge of flow.edges) {
-    const line = route(byId[edge.from], byId[edge.to], flow);
-    const way = make("g", { class: "way" });
-    way.append(make("path", { d: line.d, "marker-end": "url(#tip)" }));
+    const line = route(edge, byId[edge.from], byId[edge.to], flow);
+    const name = `${byId[edge.from].label} to ${byId[edge.to].label}`;
+    const way = make("g", { class: "way", tabindex: 0, role: "button", "aria-label": `Arrow from ${name}` });
+    way.dataset.from = edge.from;
+    way.dataset.to = edge.to;
+    const color = edge.stroke || look.arrow;
+    if (color) way.style.setProperty("--line-color", color);
+    way.append(make("path", { class: "grip", d: line.d }));
+    const drawn = make("path", { class: "line", d: line.d, "marker-end": tipFor(color) });
+    if (edge.dashed) drawn.setAttribute("stroke-dasharray", "7 5");
+    way.append(drawn);
     if (edge.label) {
-      way.append(make("text", { x: line.at[0], y: line.at[1], "font-size": size * 0.88 }, edge.label));
+      wrap(edge.label, 18).forEach((text, i, all) =>
+        way.append(make("text", { x: line.at[0], y: line.at[1] + (i - (all.length - 1) / 2) * size, "font-size": size * 0.88 }, text)),
+      );
     }
     parts.push(way);
   }
 
   for (const node of flow.nodes) {
     const [x, y, w, h] = node.bbox;
-    const [cx, cy] = middle(node.bbox);
+    const cx = x + w / 2;
+    const [down, wide] = roomFor(node.drawn);
     const step = make("g", { class: "step", tabindex: 0, role: "button", "aria-label": `${node.label}. Press Enter to rename.` });
     step.dataset.id = node.id;
     if (!isFirst && !known.has(node.id)) step.classList.add("is-new");
-    step.append(
-      node.isChoice
-        ? make("path", { class: "shape", d: `M${cx},${y} L${x + w},${cy} L${cx},${y + h} L${x},${cy} z` })
-        : make("rect", { class: "shape", x, y, width: w, height: h, rx: 2 }),
-    );
-    const room = (node.isChoice ? w * 0.62 : w * 0.92) / (size * 0.52);
+    const [fill, stroke] = [node.fill || look.fill, node.stroke || look.stroke];
+    const text = node.text || look.text || (isDark(fill) ? "white" : "");
+    for (const [name, value] of [["--fill", fill], ["--stroke", stroke], ["--text", down < 1 ? text : ""]]) {
+      if (value) step.style.setProperty(name, value);
+    }
+    const line = (stroke, close) => stroke.map(([px, py], i) => `${i ? "L" : "M"}${(px + x).toFixed(1)},${(py + y).toFixed(1)}`).join(" ") + (close ? " z" : "");
+    const halo = make("path", { class: "halo", d: line(node.rim, true) }); // under all arrows
+    halo.dataset.id = node.id;
+    if (step.classList.contains("is-new")) halo.classList.add("is-new");
+    glow.append(halo);
+    step.append(make("path", { class: "shape", d: line(node.rim, true) }));
+    node.strokes.slice(1).forEach((s) => step.append(make("path", { class: "inner", d: line(s) })));
+    const room = (w * wide) / (size * 0.52);
     const lines = wrap(node.label, Math.max(6, Math.floor(room)));
     const longest = Math.max(...lines.map((l) => l.length));
-    const fit = Math.min(size, size * (Math.max(6, room) / longest));
-    lines.forEach((line, i) =>
-      step.append(make("text", { x: cx, y: cy + (i - (lines.length - 1) / 2) * fit * 1.18, "font-size": fit }, line)),
+    const fit = Math.min(size, size * (Math.max(3, room) / longest), (h * 0.9) / lines.length);
+    lines.forEach((l, i) =>
+      step.append(make("text", { x: cx, y: y + h * down + (i - (lines.length - 1) / 2) * fit * 1.18, "font-size": fit }, l)),
     );
     parts.push(step);
   }
@@ -276,9 +402,96 @@ function show(flow) {
   $("compare-field").hidden = !page.picture;
   $("diagram").classList.remove("is-stale");
   $("copy").disabled = $("download").disabled = false;
-  if (focused) canvas.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+  if (focused) canvas.querySelector(`.step[data-id="${CSS.escape(focused)}"]`)?.focus();
+  showStyler();
   followCaret();
 }
+
+// -- Shapes and colours ----------------------------------------------------------------------
+
+/** What this language cannot say itself. */
+const LIMITS = {
+  python: "Python has no shapes or colours. They are kept in comments that start with @.",
+  javascript: "JavaScript has no shapes or colours. They are kept in comments that start with @.",
+  mermaid: "Mermaid places steps itself, so another program shows these shapes and colours in its own layout.",
+};
+const hasLook = (flow) =>
+  Boolean(
+    flow.look ||
+      flow.nodes.some((n) => n.fill || n.stroke || n.text || n.shape) ||
+      flow.edges.some((e) => e.kind || e.dashed || e.stroke),
+  );
+
+function styledItem() {
+  const { step, arrow } = page.styled || {};
+  if (step) return page.flow.nodes.find((n) => n.id === step);
+  if (arrow) return page.flow.edges.find((e) => e.from === arrow[0] && e.to === arrow[1]);
+  return null;
+}
+
+function showStyler() {
+  const item = page.flow && styledItem();
+  const isStep = Boolean(page.styled?.step);
+  $("styler").hidden = !item;
+  document.querySelectorAll(".way").forEach((w) =>
+    w.classList.toggle("is-here", Boolean(item) && !isStep && w.dataset.from === item.from && w.dataset.to === item.to),
+  );
+  if (!item) return;
+  $("styler").querySelectorAll("[data-for]").forEach((f) => (f.hidden = f.dataset.for !== (isStep ? "step" : "arrow")));
+  const look = page.flow.look || {};
+  if (isStep) {
+    $("shape").value = item.drawn;
+    $("fill").value = toHex(item.fill || look.fill) || "#ffffff";
+    $("stroke").value = toHex(item.stroke || look.stroke) || "#16233b";
+    $("text").value = toHex(item.text || look.text) || (isDark(item.fill || look.fill) ? "#ffffff" : "#16233b");
+  } else {
+    $("kind").value = item.kind || "straight";
+    $("dashed").checked = Boolean(item.dashed);
+    $("line").value = toHex(item.stroke || look.arrow) || "#16233b";
+    if (document.activeElement !== $("arrow-text")) $("arrow-text").value = item.label || "";
+  }
+}
+
+/** Change some of the look of the chosen step or arrow, in the code and so in the diagram. */
+async function restyle(changes) {
+  const item = styledItem();
+  if (!item) return;
+  if (page.problemLine) {
+    say("diagram-note", "Fix the marked line first, then change how it looks.", true);
+    return;
+  }
+  const { shape, fill, stroke, text, kind, dashed, label } = item;
+  const { step, arrow } = page.styled;
+  const look = step ? { shape: shape || item.drawn, fill, stroke, text } : { kind, dashed, stroke, label };
+  const turn = ++page.turn;
+  try {
+    const done = await ask("restyle", {
+      code: input.value,
+      language: page.language,
+      target: step || arrow,
+      look: changes ? { ...look, ...changes } : step ? {} : { label },
+      previous: page.flow,
+    });
+    if (turn !== page.turn) return;
+    if (done.problem) throw new Error(done.problem.message);
+    if (done.code !== input.value) setCode(done.code, true);
+    clearTimeout(waiting);
+    show(done.flow);
+    say("code-note", LIMITS[page.language]);
+  } catch (error) {
+    if (turn === page.turn) say("diagram-note", error.message, true);
+  }
+}
+
+for (const [value, name] of Object.entries(SYMBOLS)) $("shape").append(new Option(name, value));
+for (const id of ["shape", "fill", "stroke", "text", "kind"]) {
+  $(id).addEventListener("change", (event) => restyle({ [id]: event.target.value }));
+}
+$("line").addEventListener("change", (event) => restyle({ stroke: event.target.value }));
+$("dashed").addEventListener("change", (event) => restyle({ dashed: event.target.checked }));
+$("arrow-text").addEventListener("change", (event) => restyle({ label: event.target.value.trim() }));
+$("plain").addEventListener("click", () => restyle(null));
+$("styler").addEventListener("submit", (event) => event.preventDefault());
 
 // -- The editor ------------------------------------------------------------------------------
 
@@ -357,19 +570,25 @@ function followCaret() {
   const steps = [...(page.flow?.nodes || [])].filter((n) => n.line).sort((a, b) => a.line - b.line);
   const above = steps.filter((n) => n.line - 1 <= line);
   page.here = above.length && document.activeElement === input ? above[above.length - 1].id : page.here;
-  document.querySelectorAll(".step").forEach((s) => s.classList.toggle("is-here", s.dataset.id === page.here));
+  document.querySelectorAll(".step, .halo").forEach((s) => s.classList.toggle("is-here", s.dataset.id === page.here));
   paint();
+}
+
+/** Put the caret at the start of a line. */
+function showLine(line) {
+  if (!line) return;
+  const start = input.value.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+  input.setSelectionRange(start, start);
+  input.scrollTop = Math.max(0, (line - 4) * 21);
 }
 
 function goTo(id) {
   const step = page.flow.nodes.find((n) => n.id === id);
   page.here = id;
-  if (step?.line) {
-    const start = input.value.split("\n").slice(0, step.line - 1).join("\n").length + (step.line > 1 ? 1 : 0);
-    input.setSelectionRange(start, start);
-    input.scrollTop = Math.max(0, (step.line - 4) * 21);
-  }
-  document.querySelectorAll(".step").forEach((s) => s.classList.toggle("is-here", s.dataset.id === id));
+  page.styled = step ? { step: id } : null;
+  showStyler();
+  showLine(step?.line);
+  document.querySelectorAll(".step, .halo").forEach((s) => s.classList.toggle("is-here", s.dataset.id === id));
   paint();
 }
 
@@ -404,7 +623,7 @@ function startNaming(id) {
     say("diagram-note", "Fix the marked line first, then name the step.", true);
     return;
   }
-  const step = $("canvas").querySelector(`[data-id="${CSS.escape(id)}"]`);
+  const step = $("canvas").querySelector(`.step[data-id="${CSS.escape(id)}"]`);
   const shape = step.querySelector(".shape").getBoundingClientRect();
   const pane = $("diagram").getBoundingClientRect();
   naming = id;
@@ -447,8 +666,9 @@ async function finishNaming(keep) {
 
 const shapeOf = (flow) =>
   JSON.stringify([
-    flow.nodes.map((n) => [n.id, n.label]).sort(),
-    flow.edges.map((e) => [e.from, e.to, e.label]).sort(),
+    flow.nodes.map((n) => [n.id, n.label, n.drawn, n.fill, n.stroke, n.text]).sort(),
+    flow.edges.map((e) => [e.from, e.to, e.label, e.kind, Boolean(e.dashed), e.stroke]).sort(),
+    flow.look,
   ]);
 
 async function changeLanguage(language) {
@@ -475,7 +695,8 @@ async function changeLanguage(language) {
   show(next.flow);
   if (!isCurrent) {
     const isCode = was !== "mermaid";
-    say("code-note", isCode ? "Written from the diagram. Code you added inside steps stays in the other language." : "Written from the diagram.");
+    const kept = isCode ? " Code you added inside steps stays in the other language." : "";
+    say("code-note", `Written from the diagram.${kept} ${hasLook(next.flow) ? LIMITS[language] : ""}`);
   }
 }
 
@@ -512,7 +733,7 @@ async function openChart(text) {
     if (!chart) throw new Error();
     page.language = $("language").value = "mermaid";
     page.drafts = {};
-    page.flow = page.here = null;
+    page.flow = page.here = page.styled = null;
     if (page.picture) URL.revokeObjectURL(page.picture.url);
     page.picture = null;
     setCode(chart.replace(/\s+$/, "\n"), true);
@@ -569,13 +790,27 @@ input.addEventListener("keydown", (event) => {
   } else leaveNext = false;
 });
 
+function chooseArrow(way) {
+  page.styled = { arrow: [way.dataset.from, way.dataset.to] };
+  showLine(styledItem()?.line);
+  showStyler();
+  say("diagram-note", way.getAttribute("aria-label") + ".");
+}
+
 $("canvas").addEventListener("click", (event) => {
   const step = event.target.closest(".step");
+  const way = event.target.closest(".way");
   if (step) goTo(step.dataset.id);
+  else if (way) chooseArrow(way);
+  else {
+    page.styled = null;
+    showStyler();
+  }
 });
 $("canvas").addEventListener("dblclick", (event) => {
   const step = event.target.closest(".step");
   if (step) startNaming(step.dataset.id);
+  else if (event.target.closest(".way")) $("arrow-text").focus();
 });
 $("canvas").addEventListener("keydown", (event) => {
   const step = event.target.closest(".step");
@@ -586,7 +821,9 @@ $("canvas").addEventListener("keydown", (event) => {
 });
 $("canvas").addEventListener("focusin", (event) => {
   const step = event.target.closest(".step");
+  const way = event.target.closest(".way");
   if (step) goTo(step.dataset.id);
+  else if (way) chooseArrow(way);
 });
 $("namer").addEventListener("submit", (event) => {
   event.preventDefault();

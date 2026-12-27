@@ -41,6 +41,26 @@
         <label id="compare-field" class="compare" hidden
           ><input id="compare" type="checkbox" /> Show the original picture</label
         >
+        <form id="styler" class="styler" aria-label="Shape and colours" hidden>
+          <label class="field" data-for="step">Shape <select id="shape"></select></label>
+          <label class="field" data-for="step">Fill <input id="fill" type="color" /></label>
+          <label class="field" data-for="step">Outline <input id="stroke" type="color" /></label>
+          <label class="field" data-for="step">Text <input id="text" type="color" /></label>
+          <label class="field" data-for="arrow"
+            >Arrow
+            <select id="kind">
+              <option value="straight">Straight</option>
+              <option value="elbow">Square corners</option>
+              <option value="curved">Curved</option>
+            </select></label
+          >
+          <label class="field" data-for="arrow">Colour <input id="line" type="color" /></label>
+          <label class="field" data-for="arrow"><input id="dashed" type="checkbox" /> Dashed</label>
+          <label class="field" data-for="arrow"
+            >Text <input id="arrow-text" type="text" maxlength="48" autocomplete="off"
+          /></label>
+          <button id="plain" class="button" type="button">Reset look</button>
+        </form>
         <p id="diagram-note" class="note" role="status"></p>
       </section>
 
@@ -74,6 +94,7 @@
         <p id="code-note" class="note" role="status"></p>
       </section>
     </main>
+    <script src="shapes.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

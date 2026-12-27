@@ -6,13 +6,19 @@ extension:
     {"nodes": [{"id": "check", "label": "Check stock", "bbox": [x, y, w, h], "line": 4}],
      "edges": [{"from": "check", "to": "ship", "label": "yes"}]}
 
-A node id is also the name of its function in the code.
+A node id is also the name of its function in the code. Everything else is optional:
+
+    node: shape, fill, stroke, text      edge: kind, path, dashed, stroke, line
+    flow: look, with the page, fill, stroke, text and arrow colour of the whole chart
+
+Without a shape, a step with several ways out is a decision and any other one a process.
 """
 
 from __future__ import annotations
 
 import keyword
 import re
+from collections import Counter
 from typing import Any
 
 Flow = dict[str, Any]
@@ -105,6 +111,10 @@ def from_detection(
     edges: list[tuple[int, int]],
     labels: dict[int, str],
     edge_labels: dict[tuple[int, int], str] | None = None,
+    *,
+    looks: dict[int, dict[str, str]] | None = None,
+    routes: dict[tuple[int, int], dict[str, Any]] | None = None,
+    page: dict[str, str] | None = None,
 ) -> Flow:
     """Name and order the steps found in an image."""
     raw: Flow = {
@@ -122,16 +132,41 @@ def from_detection(
         return " ".join((edge_labels or {}).get((edge["from"], edge["to"]), "").split())
 
     boxes = {n["id"]: n["bbox"] for n in raw["nodes"]}
-    return {
-        "nodes": [
-            {"id": name, "label": label, "bbox": boxes[node_id]}
-            for node_id, (name, label) in names.items()
-        ],
-        "edges": [
-            {"from": names[e["from"]][0], "to": names[e["to"]][0], "label": why(e)}
-            for e in raw["edges"]
-        ],
-    }
+    found = [
+        {"id": name, "label": label, "bbox": boxes[node_id], **(looks or {}).get(node_id, {})}
+        for node_id, (name, label) in names.items()
+    ]
+    arrows = [
+        {
+            "from": names[e["from"]][0],
+            "to": names[e["to"]][0],
+            "label": why(e),
+            **(routes or {}).get((e["from"], e["to"]), {}),
+        }
+        for e in raw["edges"]
+    ]
+    look = dict(page or {})
+    plain = {"fill": "white", "stroke": "black", "text": "black"}
+    for key, usual in plain.items():
+        _share(found, key, look, key, usual)
+    _share(arrows, "stroke", look, "arrow", "black")
+    return {"nodes": found, "edges": arrows, **({"look": look} if look else {})}
+
+
+def _share(items: list[dict], key: str, look: dict[str, str], name: str, usual: str) -> None:
+    """Say a colour that most of the chart has once, for the whole chart."""
+    values = Counter(item[key] for item in items if key in item)
+    if not values:
+        return
+    value, count = values.most_common(1)[0]
+    if count < 2 or count < 0.7 * len(items):
+        return
+    look[name] = value
+    for item in items:
+        if item.get(key) == value:
+            del item[key]
+        else:
+            item.setdefault(key, usual)
 
 
 def place(flow: Flow, previous: Flow | None) -> Flow:
@@ -143,8 +178,9 @@ def place(flow: Flow, previous: Flow | None) -> Flow:
     # A renamed step disappears under one name and appears under another, in the same place.
     gone = [i for i in old if i not in {node["id"] for node in nodes}]
     fresh = [node["id"] for node in nodes if node["id"] not in old]
-    if len(gone) == len(fresh):
-        placed.update({new: list(old[was]) for new, was in zip(fresh, gone, strict=True)})
+    renamed = dict(zip(gone, fresh, strict=True)) if len(gone) == len(fresh) else {}
+    placed.update({new: list(old[was]) for was, new in renamed.items()})
+    _keep_routes(flow, previous, renamed)
 
     boxes = list(placed.values()) or [[0, 0, 130, 58]]
     width = sorted(b[2] for b in boxes)[len(boxes) // 2]
@@ -184,6 +220,19 @@ def place(flow: Flow, previous: Flow | None) -> Flow:
     for node in nodes:
         node["bbox"] = placed[node["id"]]
     return flow
+
+
+def _keep_routes(flow: Flow, previous: Flow | None, renamed: dict[str, str]) -> None:
+    """An arrow that still joins the same steps keeps its way through the picture."""
+    ways = {
+        (renamed.get(e["from"], e["from"]), renamed.get(e["to"], e["to"])): e
+        for e in (previous or {}).get("edges", [])
+        if e.get("path")
+    }
+    for edge in flow["edges"]:
+        was = ways.get((edge["from"], edge["to"]))
+        if was and was.get("kind", "straight") == edge.get("kind", "straight"):
+            edge["path"] = was["path"]
 
 
 def runs_across(flow: Flow, placed: dict[str, list[int]]) -> bool:

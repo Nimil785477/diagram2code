@@ -1,0 +1,109 @@
+"""How a chart looks, written in code.
+
+Python and JavaScript have no words for shapes and colours, so they are kept in comments that do
+not change what the program does:
+
+    # @chart page=#fffdf5 arrow=#555555      the whole chart
+    # @data fill=#dae8fc stroke=#6c8ebf      above a step
+    return pack  # yes @curved @dashed stroke=#b85450      an arrow and its text
+
+Mermaid has shapes and colours of its own. See mermaid.py.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .flow import CodeError, Flow
+
+SHAPES = (
+    "process round terminator oval circle stop decision data subroutine preparation manual "
+    "trapezoid input display document documents database disk store memory delay card tape flag "
+    "sort collate merge extract offpage sum or loop_start loop_end bar"
+).split()
+KINDS = ("straight", "elbow", "curved")
+NODE_COLORS = ("fill", "stroke", "text")
+CHART_COLORS = ("page", "fill", "stroke", "text", "arrow")
+
+_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})|[a-zA-Z]{3,20}")
+_WORD = re.compile(r"(?:^|(?<=\s))@([a-zA-Z][\w-]*)")
+_PAIR = re.compile(r"(?:^|(?<=\s))([a-z]+)=(\S+)")
+
+Look = dict[str, str | bool]
+
+
+def check_color(value: str, line: int) -> str:
+    if not _COLOR.fullmatch(value):
+        message = f"This is not a colour: {value[:20]}. Use one such as #dae8fc or lightblue."
+        raise CodeError(message, line)
+    return value.lower()
+
+
+def _colors(text: str, allowed: tuple[str, ...], line: int) -> Look:
+    return {k: check_color(v, line) for k, v in _PAIR.findall(text) if k in allowed}
+
+
+def read_node(text: str, line: int) -> Look | None:
+    """The look in a comment above a step, or None if it is an ordinary comment."""
+    word = _WORD.match(text.strip())
+    if not word:
+        return None
+    name = word[1].lower().replace("-", "_")
+    look = _colors(text, NODE_COLORS, line)
+    if name in SHAPES:
+        look["shape"] = name
+    elif name == "chart" or name != "look" and not look:
+        return None  # the whole chart, or a remark such as @todo
+    elif name != "look":
+        raise CodeError(f"Unknown shape: @{word[1]}. Try @process, @decision or @data.", line)
+    return look
+
+
+def read_chart(text: str, line: int) -> Look | None:
+    text = text.strip()
+    return _colors(text, CHART_COLORS, line) if re.match(r"@chart\b", text) else None
+
+
+def read_arrow(text: str, line: int) -> tuple[str, Look]:
+    """(text beside the arrow, its look) from a comment after a return."""
+    look: Look = {}
+    first = len(text)
+    for word in _WORD.finditer(text):
+        name = word[1].lower()
+        if name in KINDS:
+            look["kind"] = name
+        elif name == "dashed":
+            look["dashed"] = True
+        elif name != "arrow":
+            continue
+        first = min(first, word.start())
+    if first < len(text):
+        look.update(_colors(text[first:], ("stroke",), line))
+    if look.get("kind") == "straight":
+        del look["kind"]
+    return text[:first].strip(), look
+
+
+def write_node(node: dict, is_choice: bool) -> str:
+    """Comment for a step, or nothing if it looks as usual."""
+    usual = "decision" if is_choice else "process"
+    shape = node.get("shape") or usual
+    colors = [f"{key}={node[key]}" for key in NODE_COLORS if node.get(key)]
+    if shape == usual and not colors:
+        return ""
+    return " ".join([f"@{'look' if shape == usual else shape.replace('_', '-')}", *colors])
+
+
+def write_arrow(edge: dict) -> str:
+    """Text and look of an arrow, as they follow a return."""
+    words = [f"@{edge['kind']}"] if edge.get("kind") in ("elbow", "curved") else []
+    words += ["@dashed"] if edge.get("dashed") else []
+    if edge.get("stroke"):
+        words = [*(words or ["@arrow"]), f"stroke={edge['stroke']}"]
+    return " ".join([*(edge.get("label") or "").split(), *words])
+
+
+def write_chart(flow: Flow) -> str:
+    look = flow.get("look") or {}
+    colors = [f"{key}={look[key]}" for key in CHART_COLORS if look.get(key)]
+    return " ".join(["@chart", *colors]) if colors else ""

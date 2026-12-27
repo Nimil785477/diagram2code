@@ -15,6 +15,12 @@
   right. Changing the code redraws the diagram.
 - An arrowhead reader (`arrowhead_model.json`): a small network fitted to labelled line ends. It
   replaces hand-made templates and also reads hollow arrowheads.
+- The web app keeps the look of a picture: 30 kinds of symbols, fill, outline, text, arrow and page
+  colours, and the way of curved and square arrows. The look is written into the code, as comments
+  in Python and JavaScript and as native styles in Mermaid, and can be changed in the diagram.
+- Text beside every arrow, not only at decisions, also where it touches the line.
+- `scripts/build_shape_dataset.py` and `scripts/train_shape_model.py`, and
+  [a list of flowchart symbols](docs/FLOWCHART_COVERAGE.md) that says what is read and what is not.
 - Mermaid as a third language in the web app, to write and to read. Charts and mermaid.live links can
   be pasted.
 - Yes/No and other short text beside the arrows of a decision becomes the condition in the code of
@@ -39,6 +45,8 @@
 - Nodes are searched for at several sizes, and empty gaps between arrows are no longer nodes.
 
 ### Fixed
+- Specks on paper are no longer taken for steps.
+- Triangles (merge, extract), collate and sort symbols are found in pictures.
 - Text in nodes lost its first or last letter, or came with stray characters from the outline.
 - A line that passed close to a box could hide a straight arrow next to it.
 - Images with a transparent background, and image paths with non-ASCII characters on Windows.

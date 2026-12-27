@@ -55,7 +55,12 @@ class _Handler(BaseHTTPRequestHandler):
     def _answer(self, path: str, body: bytes) -> dict[str, Any]:
         if path == "/api/detect":
             return api.detect(body)
-        calls = {"/api/write": api.write, "/api/read": api.read, "/api/rename": api.rename}
+        calls = {
+            "/api/write": api.write,
+            "/api/read": api.read,
+            "/api/rename": api.rename,
+            "/api/restyle": api.restyle,
+        }
         if path not in calls:
             raise api.RequestError("Unknown request.")
         return calls[path](**json.loads(body))
