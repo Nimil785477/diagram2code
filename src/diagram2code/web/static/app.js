@@ -286,16 +286,22 @@ const input = $("code");
 const WORDS = {
   python: "def|return|if|elif|else|for|while|in|is|not|and|or|None|True|False|import|from|class|try|except|finally|with|as|match|case|pass|break|continue|lambda|async|await|raise",
   javascript: "function|return|if|else|for|while|of|in|null|undefined|true|false|const|let|var|new|class|switch|case|default|try|catch|finally|throw|break|continue|async|await|import|export|typeof",
+  mermaid: "flowchart|graph|subgraph|end|direction|TD|TB|LR|RL|BT|classDef|class|style|linkStyle|click",
 };
-const REMARKS = { python: '"""[\\s\\S]*?"""|#[^\\n]*', javascript: "//[^\\n]*|/\\*[\\s\\S]*?\\*/" };
+const REMARKS = {
+  python: '"""[\\s\\S]*?"""|#[^\\n]*',
+  javascript: "//[^\\n]*|/\\*[\\s\\S]*?\\*/",
+  mermaid: "%%[^\\n]*",
+};
+const FILES = { python: "flow.py", javascript: "flow.js", mermaid: "flow.mmd" };
 
 const escape = (text) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 
 function colour(code) {
-  const pattern = new RegExp(
-    `(${REMARKS[page.language]})|("(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|\`[^\`]*\`)|\\b(${WORDS[page.language]})\\b`,
-    "g",
-  );
+  const quoted = `"(?:\\\\.|[^"\\\\\\n])*"`;
+  // In Mermaid an apostrophe is just a letter.
+  const strings = page.language === "mermaid" ? quoted : `${quoted}|'(?:\\\\.|[^'\\\\\\n])*'|\`[^\`]*\``;
+  const pattern = new RegExp(`(${REMARKS[page.language]})|(${strings})|\\b(${WORDS[page.language]})\\b`, "g");
   let html = "";
   let end = 0;
   for (const match of code.matchAll(pattern)) {
@@ -468,7 +474,8 @@ async function changeLanguage(language) {
   setCode(next.code);
   show(next.flow);
   if (!isCurrent) {
-    say("code-note", "Written from the diagram. Code you added inside steps stays in the other language.");
+    const isCode = was !== "mermaid";
+    say("code-note", isCode ? "Written from the diagram. Code you added inside steps stays in the other language." : "Written from the diagram.");
   }
 }
 
@@ -485,7 +492,47 @@ $("compare").addEventListener("change", (event) =>
   $("diagram").classList.toggle("is-comparing", event.target.checked),
 );
 
+/** The chart in a mermaid.live link. It is packed into the link itself, so nothing is fetched. */
+async function unpackLink(text) {
+  const packed = /^https:\/\/(?:www\.)?mermaid\.live\/\S*#(pako|base64):([\w+/=-]+)\s*$/.exec(text.trim());
+  if (!packed) return null;
+  const raw = atob(packed[2].replace(/-/g, "+").replace(/_/g, "/"));
+  let stream = new Blob([Uint8Array.from(raw, (c) => c.charCodeAt(0))]).stream();
+  if (packed[1] === "pako") stream = stream.pipeThrough(new DecompressionStream("deflate"));
+  return JSON.parse(await new Response(stream).text()).code;
+}
+
+const isLink = (text) => /^\s*https:\/\/(?:www\.)?mermaid\.live\//.test(text);
+const isChart = (text) => /^\s*(?:---[\s\S]*?\n---\s*|%%[^\n]*\s*|```mermaid\s*)*(?:flowchart|graph)\b/.test(text);
+
+/** Show a pasted Mermaid chart in place of what was there. */
+async function openChart(text) {
+  try {
+    const chart = isLink(text) ? await unpackLink(text) : text;
+    if (!chart) throw new Error();
+    page.language = $("language").value = "mermaid";
+    page.drafts = {};
+    page.flow = page.here = null;
+    if (page.picture) URL.revokeObjectURL(page.picture.url);
+    page.picture = null;
+    setCode(chart.replace(/\s+$/, "\n"), true);
+    clearTimeout(waiting);
+    await readCode();
+  } catch {
+    say("code-note", "This mermaid.live link has no chart in it that can be read.", true);
+  }
+}
+
 document.addEventListener("paste", (event) => {
+  const text = event.clipboardData.getData("text/plain");
+  const target = event.target.closest?.("input, textarea");
+  // A chart pasted into the middle of other Mermaid text is an ordinary edit.
+  const replaces = target !== input || page.language !== "mermaid" || !input.value.trim();
+  if (target !== $("name") && (isLink(text) || (isChart(text) && replaces))) {
+    event.preventDefault();
+    openChart(text);
+    return;
+  }
   const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
   if (!file) return;
   event.preventDefault();
@@ -517,7 +564,7 @@ input.addEventListener("keydown", (event) => {
   if (event.key === "Escape") leaveNext = true; // Escape, then Tab, moves out of the editor
   else if (event.key === "Tab" && !event.shiftKey && !leaveNext) {
     event.preventDefault();
-    const spaces = page.language === "python" ? "    " : "  ";
+    const spaces = page.language === "javascript" ? "  " : "    ";
     document.execCommand("insertText", false, spaces);
   } else leaveNext = false;
 });
@@ -557,7 +604,7 @@ $("copy").addEventListener("click", async () => {
 $("download").addEventListener("click", () => {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([input.value], { type: "text/plain" }));
-  link.download = page.language === "python" ? "flow.py" : "flow.js";
+  link.download = FILES[page.language];
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });

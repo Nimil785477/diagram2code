@@ -15,6 +15,8 @@
   right. Changing the code redraws the diagram.
 - An arrowhead reader (`arrowhead_model.json`): a small network fitted to labelled line ends. It
   replaces hand-made templates and also reads hollow arrowheads.
+- Mermaid as a third language in the web app, to write and to read. Charts and mermaid.live links can
+  be pasted.
 - Yes/No and other short text beside the arrows of a decision becomes the condition in the code of
   the web app.
 - Cylinders, solid start dots, connectors interrupted by their own label, squared and ruled paper.

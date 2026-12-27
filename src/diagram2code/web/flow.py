@@ -18,11 +18,22 @@ from typing import Any
 Flow = dict[str, Any]
 
 GAP = 56
+
+
+class CodeError(ValueError):
+    """The code does not describe a flow yet. `line` is where to look."""
+
+    def __init__(self, message: str, line: int) -> None:
+        super().__init__(message)
+        self.line = line
+
+
 _RESERVED = {
     "run",
     "main",
     "ctx",
     "START",
+    "end",  # breaks Mermaid
     # JavaScript words that Python would allow as names
     *(
         "break case catch const continue debugger default delete do else enum export extends"
@@ -155,7 +166,7 @@ def place(flow: Flow, previous: Flow | None) -> Flow:
         before = [e["from"] for e in flow["edges"] if e["to"] == node_id and e["from"] in placed]
         if before:
             x, y, w, h = placed[before[0]]
-            across = _runs_across(flow, placed)
+            across = runs_across(flow, placed)
             spots = [
                 (x + w + GAP + step * (width + GAP), y + shift * (height + GAP))
                 if across
@@ -175,12 +186,12 @@ def place(flow: Flow, previous: Flow | None) -> Flow:
     return flow
 
 
-def _runs_across(flow: Flow, placed: dict[str, list[int]]) -> bool:
-    """True if the diagram mostly flows sideways."""
+def runs_across(flow: Flow, placed: dict[str, list[int]]) -> bool:
+    """True if the diagram mostly flows sideways, or says so before anything is placed."""
     across = down = 0
     for edge in flow["edges"]:
         a, b = placed.get(edge["from"]), placed.get(edge["to"])
         if a and b:
             across += abs(a[0] + a[2] / 2 - b[0] - b[2] / 2)
             down += abs(a[1] + a[3] / 2 - b[1] - b[3] / 2)
-    return across > down
+    return across > down if across or down else bool(flow.get("across"))

@@ -92,6 +92,7 @@ diagram2code web
 
 - Open, drop or paste a picture of a flowchart
 - Choose Python or JavaScript. Every step becomes a function that returns the next step, so decisions and loops are kept
+- Choose Mermaid to get a chart you can put in a README. Paste a Mermaid flowchart, or a mermaid.live link, to go the other way
 - Change the code and the diagram follows. Double-click a step to name it
 - Everything runs on your own computer. Pictures and code are not uploaded
 
@@ -279,6 +280,7 @@ If OCR is unavailable, the pipeline still works and labels default to empty.
 - `generated_program.py` calls every step once in order. For code that follows decisions and loops, use the web app
 - The web app reads code written in its own style: a step is a function that takes `ctx` and returns the next step
 - Hand-drawn pages are often read wrongly. Check every arrow
+- Of Mermaid, only flowcharts are read. Colours, icons and subgraph frames are skipped
 - Not intended for UML or BPMN
 
 ## Datasets, Predictors & Benchmarks

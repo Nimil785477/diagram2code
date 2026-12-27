@@ -7,17 +7,10 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from .flow import Flow, to_label
+from .flow import CodeError, Flow, to_label
+from .mermaid import read_mermaid
 
 _NOT_STEPS = {"run", "main"}
-
-
-class CodeError(ValueError):
-    """The code does not describe a flow yet. `line` is where to look."""
-
-    def __init__(self, message: str, line: int) -> None:
-        super().__init__(message)
-        self.line = line
 
 
 @dataclass
@@ -29,6 +22,8 @@ class _Step:
 
 
 def read_code(code: str, language: str) -> Flow:
+    if language == "mermaid":
+        return read_mermaid(code)
     reader = {"python": _python, "javascript": _javascript}.get(language)
     if reader is None:
         raise ValueError(f"Unknown language: {language}")

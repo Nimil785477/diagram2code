@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 
 from .flow import Flow, reading_order, starts
+from .mermaid import write_mermaid
 
-LANGUAGES = {"python": "Python", "javascript": "JavaScript"}
+LANGUAGES = {"python": "Python", "javascript": "JavaScript", "mermaid": "Mermaid"}
 
 
 def write_code(flow: Flow, language: str) -> str:
-    writer = {"python": _python, "javascript": _javascript}.get(language)
+    writer = {"python": _python, "javascript": _javascript, "mermaid": write_mermaid}.get(language)
     if writer is None:
         raise ValueError(f"Unknown language: {language}")
     return writer(flow)

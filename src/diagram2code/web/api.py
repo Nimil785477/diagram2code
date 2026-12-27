@@ -15,6 +15,7 @@ from diagram2code.vision.extract_labels import extract_edge_labels, extract_node
 from diagram2code.vision.preprocess import dark_on_light, flatten_to_bgr
 
 from .flow import Flow, from_detection, place, to_name
+from .mermaid import rename_mermaid
 from .read_code import CodeError, read_code
 from .write_code import LANGUAGES, write_code
 
@@ -83,6 +84,9 @@ def rename(code: str, language: str, node_id: str, label: str, previous: Flow) -
     if not label:
         raise RequestError("Type a name for the step.")
     taken = {node["id"] for node in previous["nodes"]} - {node_id}
+    if language == "mermaid":
+        renamed, name = rename_mermaid(code, node_id, label, taken)
+        return {"code": renamed, **read(renamed, language, _moved(previous, node_id, name))}
     name = to_name(label, taken)
     renamed = re.sub(rf"\b{re.escape(node_id)}\b", name, code)
     if language == "python":
@@ -102,11 +106,12 @@ def rename(code: str, language: str, node_id: str, label: str, previous: Flow) -
         if not count:
             renamed = re.sub(head, lambda m: f"/** {label} */\n{m[1]}", renamed, count=1)
 
-    moved = {
-        **previous,
-        "nodes": [{**n, "id": name} if n["id"] == node_id else n for n in previous["nodes"]],
-    }
-    return {"code": renamed, **read(renamed, language, moved)}
+    return {"code": renamed, **read(renamed, language, _moved(previous, node_id, name))}
+
+
+def _moved(flow: Flow, node_id: str, name: str) -> Flow:
+    nodes = [{**n, "id": name} if n["id"] == node_id else n for n in flow["nodes"]]
+    return {**flow, "nodes": nodes}
 
 
 def _check_language(language: str) -> None:

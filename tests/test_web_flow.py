@@ -115,10 +115,13 @@ def test_problems_name_the_line(language: str, code: str, line: int, words: str)
 def test_steps_stay_in_place_when_code_changes(language: str) -> None:
     flow = _flow([("a", "b", ""), ("b", "c", "")], "abc")
     before = api.write(flow, language)
-    code = before["code"] + (
-        "\ndef extra(ctx):\n    return c\n"
-        if language == "python"
-        else "\nfunction extra(ctx) { return c; }\n"
+    code = (
+        before["code"]
+        + {
+            "python": "\ndef extra(ctx):\n    return c\n",
+            "javascript": "\nfunction extra(ctx) { return c; }\n",
+            "mermaid": "    extra --> c\n",
+        }[language]
     )
     after = api.read(code, language, before["flow"])["flow"]
 
