@@ -16,6 +16,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from diagram2code.vision.dashes import join_dashed_connectors
 from diagram2code.vision.preprocess import dark_on_light, fine_ink, is_paper, page_lines, read_image
 
 from .arrowhead import depth_inside, fill_hollow_heads, head_score, sample
@@ -51,6 +52,20 @@ def load_ink_mask(image_path: str | Path | None) -> np.ndarray | None:
     """Return a boolean mask of drawn pixels, or None if the image cannot be decoded."""
     gray = load_gray(image_path)
     return None if gray is None else fine_ink(gray)
+
+
+def _clear_marks(ink: np.ndarray, boxes: list[tuple[float, float, float, float]]) -> None:
+    """Hollow out bars and dots, in place. A line that starts at one would seem to end in a head."""
+    for x, y, w, h in boxes:
+        long, short = max(w, h), max(min(w, h), 1.0)
+        if short > 0.5 * _NODE_SIDE or not (long > 2.6 * short or long < 1.4 * short):
+            continue
+        rows = slice(max(int(y) + 3, 0), int(y + h) - 3)
+        columns = slice(max(int(x) + 3, 0), int(x + w) - 3)
+        if ink[rows, columns].size and ink[rows, columns].mean() > (
+            0.3 if long > short * 2 else 0.6
+        ):
+            ink[rows, columns] = False
 
 
 def _box(node: dict[str, Any]) -> tuple[float, float, float, float]:
@@ -162,6 +177,8 @@ def image_features_by_pair(
     boxes = [_box(node) for node in nodes]
     ink = ink.copy()
     ink &= ~page_lines(ink, boxes)
+    join_dashed_connectors(ink, boxes)
+    _clear_marks(ink, boxes)
     fill_hollow_heads(ink, boxes)
     straight = [
         (a, b)
@@ -185,6 +202,10 @@ def image_features_by_pair(
 
     for (a, b), head in links.items():
         if (min(a, b), max(a, b)) in joined:
+            # A line of its own may lead back, as in a loop between two steps.
+            is_new = head >= BOTH_ENDS and features[(ids[a], ids[b])][1] == 0.0
+            if is_new and tracer.has_second_line(a, b, straight):
+                features[(ids[a], ids[b])] = [1.0, head, 0.0]
             continue
         back = links.get((b, a), 0.0)
         features[(ids[a], ids[b])] = [1.0, head, back]

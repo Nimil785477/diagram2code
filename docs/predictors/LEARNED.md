@@ -12,8 +12,8 @@ predictor, `diagram2code image.png` and the web app use the same model on nodes 
 | `arrowhead_sketch_model.json` | the same, for arrows drawn with a pen | the picture is a photo, a scan or drawn by hand |
 | `learned_image_model.json` | logistic, 28 geometry + 3 image features | the sample image can be decoded |
 | `learned_model.json` | logistic, 28 geometry features | no image, missing file, or SVG |
-| `../vision/node_model.json` | two layers, 128 hidden units, on a 24 × 24 view of a possible node | nodes are detected from the picture |
-| `../vision/shape_model.json` | two layers, 64 hidden units, on a 32 × 32 view of a node | the web app names the symbol of a node |
+| `../vision/node_model.json` | two layers, 288 hidden units, on a 24 × 24 view of a possible node | nodes are detected from the picture |
+| `../vision/shape_model.json` | two layers, 96 hidden units, on a 32 × 32 view of a node | the web app names the symbol of a node |
 
 All run on the CPU with NumPy only and give the same result every time.
 
@@ -42,7 +42,7 @@ Reference edges are never read during prediction.
 - Hand-drawn pages are read less reliably than drawings made on a screen, above all crowded ones.
 - Connectors that overlap along the same stretch can be ambiguous, even to a person.
 - Connectors drawn through a third box are not followed.
-- Dashed lines are not read reliably. Lines without an arrowhead get a direction by chance.
+- Lines without an arrowhead get a direction by chance.
 
 ## Training data and credits
 

@@ -2,9 +2,10 @@
 
 """Mermaid flowcharts, as used in GitHub, GitLab and mermaid.live, to and from a flow.
 
-Only the flowchart part of Mermaid is covered. Subgraph frames, icons and borders are skipped.
-Shapes, colours and curves use Mermaid's own words. What it has no word for, such as the colour of
-the page, is kept in comments: `%% @chart page=#fffdf5` and `%% orders: @sort`.
+Only the flowchart part of Mermaid is covered. Icons and borders are skipped. Shapes, colours,
+curves, groups and notes use Mermaid's own words. What it has no word for, such as the colour of
+the page, is kept in comments: `%% @chart page=#fffdf5`, `%% orders: @sort`, `%% billing: @lane`
+and `%% link 3: @zigzag`.
 """
 
 from __future__ import annotations
@@ -13,8 +14,18 @@ import html
 import re
 from dataclasses import dataclass, field
 
-from .flow import CodeError, Flow, reading_order, runs_across, to_name
-from .look import CHART_COLORS, NODE_COLORS, Look, check_color, read_chart, read_node
+from .flow import CodeError, Flow, mark_forks, reading_order, runs_across, to_name
+from .look import (
+    CHART_COLORS,
+    MARKS,
+    NODE_COLORS,
+    Look,
+    check_color,
+    read_arrow,
+    read_chart,
+    read_frame,
+    read_node,
+)
 
 _KEYWORDS = {"end", "subgraph", "graph", "flowchart", "direction", "style", "class", "click"}
 _KEYWORDS |= {"classdef", "linkstyle", "default"}
@@ -25,7 +36,9 @@ _OTHER = re.compile(
     r"|block\S*|quadrantChart|sankey\S*|xychart\S*|kanban|packet\S*|zenuml)\b"
 )
 _STYLED = re.compile(r"(classDef|class|style|linkStyle)[ \t]+([^\n]*)")
-_SKIPPED = re.compile(r"(?:subgraph|end|direction|click|accTitle|accDescr)\b")
+_SKIPPED = re.compile(r"(?:direction|click|accTitle|accDescr)\b")
+_SUBGRAPH = re.compile(r"subgraph\b[ \t]*([^\n;]*)")
+_SUBGRAPH_END = re.compile(r"end[ \t]*(?=[;\n]|%%|$)")
 _ID = re.compile(r"\w+(?:[-.](?![-.>=])\w+)*")
 _SHORT = re.compile(r"[A-Z]{1,2}\d{0,3}")  # A, B1: names nobody would give a function
 _SHAPES = [  # longest opening first: opening, closings with the shape they make
@@ -74,10 +87,12 @@ _NAMED = {  # shapes that only have a name, for @{ shape: ... }. Mermaid 11.3 an
     "sum": "cross-circ",
     "loop_start": "notch-pent",
     "bar": "fork",
+    "dot": "f-circ",
 }
 # The closest one, for shapes that Mermaid does not have. A comment remembers the real one.
 _CLOSEST = {"oval": "terminator", "sort": "decision", "or": "circle", "offpage": "process"}
-_CLOSEST |= {"loop_end": "loop_start"}
+_CLOSEST |= {"loop_end": "loop_start", "parallel": "bar", "offline": "merge"}
+_CLOSEST |= {"reel": "circle", "transfer": "flag"}
 _OTHER_NAMES = {
     **{word: "process" for word in ("rect", "rectangle", "proc", "process")},
     **{word: "round" for word in ("rounded", "event")},
@@ -108,6 +123,8 @@ _OTHER_NAMES = {
     **{word: "loop_start" for word in ("loop-limit", "notched-pentagon")},
     **{word: "bar" for word in ("join",)},
     **{word: "flag" for word in ("odd",)},
+    **{word: "dot" for word in ("junction", "filled-circle")},
+    **{word: "note" for word in ("comment", "brace", "brace-l", "brace-r", "braces")},
 }
 _BY_NAME = {**_OTHER_NAMES, **{name: shape for shape, name in _NAMED.items()}}
 _CSS = {"fill": "fill", "stroke": "stroke", "color": "text"}
@@ -155,7 +172,11 @@ class _Reader:
         self.link_styles: dict[int | str, Look] = {}  # per number, or "default"
         self.remarks: dict[str, Look] = {}  # per key, from comments
         self.chart: Look = {}
+        self.link_remarks: dict[int, Look] = {}  # per number, from comments
+        self.frames: list[dict] = []  # subgraphs with the keys in them, and the legend
+        self._open: list[dict] = []  # subgraphs that have not ended yet
         self._read()
+        self.notes = self._take_notes()
 
     # Every method below takes a position in the code and works inside one line.
 
@@ -196,9 +217,49 @@ class _Reader:
 
     def _remark(self, text: str, line: int) -> None:
         self.chart.update(read_chart(text, line) or {})
+        frame = read_frame(text)
+        if frame and frame["kind"] == "key":
+            self.frames.append(frame)
+        link = re.match(r"link (\d+):\s*(@.*)", text)
+        if link:
+            self.link_remarks[int(link[1])] = read_arrow(link[2], line)[1]
+            return
         named = re.match(r"(\S+):\s*(@.*)", text)
-        if named:
+        if named and named[2].strip() == "@lane":
+            for other in self.frames:
+                if other.get("key") == named[1]:
+                    other["kind"] = "lane"
+        elif named:
             self.remarks[named[1]] = read_node(named[2], line) or {}
+
+    def _take_notes(self) -> dict[str, str]:
+        """{key: remark} from remarks that hang on a node, which are then no longer nodes."""
+        remarks = {key for key, node in self.nodes.items() if node.shape == "note"}
+        notes, kept = {}, []
+        for edge in self.edges:
+            for remark, key in ((edge.source, edge.target), (edge.target, edge.source)):
+                if remark in remarks:
+                    if key not in remarks:
+                        notes[key] = self.nodes[remark].label
+                    break
+            else:
+                kept.append(edge)
+        if remarks and len(remarks) < len(self.nodes):
+            self.edges = kept
+            for key in remarks:
+                del self.nodes[key]
+            for frame in self.frames:
+                frame["steps"] = [key for key in frame["steps"] if key not in remarks]
+        return notes
+
+    def _subgraph(self, title: str) -> None:
+        """subgraph Billing · subgraph one [Billing] · subgraph "Our billing\""""
+        title = title.partition("%%")[0].strip()
+        named = re.fullmatch(r"([\w-]+)[ \t]*\[(.*)\]", title)
+        key, label = (named[1], named[2]) if named else (title.strip('"'), title)
+        frame = {"kind": "group", "key": key, "label": _plain(label), "steps": []}
+        self._open.append(frame)
+        self.frames.append(frame)
 
     def _styled(self, kind: str, rest: str, line: int) -> None:
         """classDef name fill:#fff · class A,B name · style A fill:#fff · linkStyle 0 stroke:red"""
@@ -246,7 +307,8 @@ class _Reader:
             look["dashed"] = True
         usual = self.link_styles.get("default", {}).get("kind", "straight")
         look.setdefault("kind", usual)
-        kept = {k: v for k, v in look.items() if k in ("kind", "dashed", "stroke") and v}
+        look.update(self.link_remarks.get(edge.number, {}))
+        kept = {k: v for k, v in look.items() if k in ("kind", "stroke", *MARKS) and v}
         if kept["kind"] == "straight":
             del kept["kind"]
         return kept
@@ -279,7 +341,13 @@ class _Reader:
             elif styled := _STYLED.match(self.code, at):
                 self._styled(styled[1], styled[2], self._line(at))
                 return
-            elif _SKIPPED.match(self.code, at):
+            elif opened := _SUBGRAPH.match(self.code, at):
+                self._subgraph(opened[1])
+                at = opened.end()
+            elif self._open and (ended := _SUBGRAPH_END.match(self.code, at)):
+                self._open.pop()
+                at = ended.end()
+            elif _SKIPPED.match(self.code, at) or _SUBGRAPH_END.match(self.code, at):
                 return
             else:
                 at = self._chain(at)
@@ -345,6 +413,9 @@ class _Reader:
         key, at = name[0], name.end()
         node = self.nodes.setdefault(key, _Node(key, self._line(name.start())))
         node.uses.append(name.span())
+        for frame in self._open:
+            if key not in frame["steps"]:
+                frame["steps"].append(key)
         for opening, closings in _SHAPES:
             if self.code.startswith(opening, at):
                 label, end = self._label(at + len(opening), opening, tuple(closings))
@@ -457,12 +528,24 @@ def read_mermaid(code: str) -> Flow:
             "label": n.label or n.key,
             "line": n.line,
             **reader.look_of(n.key),
+            **({"note": reader.notes[n.key]} if reader.notes.get(n.key) else {}),
         }
         for n in reader.nodes.values()
     ]
     look = reader.look_of_chart()
     flow = {"nodes": nodes, "edges": edges, "across": reader.direction in {"LR", "RL"}}
-    return {**flow, "look": look} if look else flow
+    # An arrow can also lead to a whole subgraph. Then its name is a node, not a frame.
+    frames = [
+        {
+            "kind": frame["kind"],
+            "label": frame["label"],
+            "steps": [names[key] for key in frame["steps"] if key in names],
+        }
+        for frame in reader.frames
+        if frame["kind"] == "key" or frame["steps"]
+    ]
+    flow |= {"look": look} if look else {}
+    return mark_forks(flow | ({"frames": frames} if frames else {}))
 
 
 def _css(look: Look, names: tuple[str, ...]) -> str:
@@ -500,6 +583,8 @@ def write_mermaid(flow: Flow) -> str:
             styles.append(f"    %% {keys[i]}: @{shape.replace('_', '-')}")
         colors = _css(node, NODE_COLORS)
         styles += [f"    style {keys[i]} {colors}"] if colors else []
+    taken = {key.lower() for key in keys.values()}
+    out += _frames(flow, keys, taken)
     kinds = [edge.get("kind", "straight") for edge in flow["edges"]]
     for number, edge in enumerate(flow["edges"]):
         label = _escaped(edge.get("label") or "")
@@ -510,12 +595,38 @@ def write_mermaid(flow: Flow) -> str:
         words = [f"interpolate {curve}"] if curve else []
         words += [f"stroke:{edge['stroke']}"] if edge.get("stroke") else []
         styles += [f"    linkStyle {number} {' '.join(words)}"] if words else []
+        remarks = [f"@{mark}" for mark in MARKS[1:] if edge.get(mark)]
+        remarks += ["@zigzag"] if kinds[number] == "zigzag" else []
+        styles += [f"    %% link {number}: {' '.join(remarks)}"] if remarks else []
+    noted = [i for i in reading_order(flow) if nodes[i].get("note")]
+    for i in noted:
+        key = to_name(f"about {i}", taken)
+        taken.add(key)
+        out.append(f'    {key}@{{ shape: comment, label: "{_escaped(nodes[i]["note"])}" }}')
+        out.append(f"    {keys[i]} -.- {key}")
     usual = _css(look, NODE_COLORS)
     first = [f"    classDef default {usual}"] if usual else []
-    words = ["interpolate linear"] if any(kind != "straight" for kind in kinds) else []
+    words = ["interpolate linear"] if any(kind in _CURVES for kind in kinds) else []
     words += [f"stroke:{look['arrow']}"] if look.get("arrow") else []
     first += [f"    linkStyle default {' '.join(words)}"] if words else []
     return "\n".join([*out, *first, *styles]) + "\n"
+
+
+def _frames(flow: Flow, keys: dict[str, str], taken: set[str]) -> list[str]:
+    """Groups and lanes as subgraphs, and the legend as a comment."""
+    out = []
+    for frame in flow.get("frames") or []:
+        label = " ".join((frame.get("label") or "").split())
+        if frame["kind"] == "key":
+            out.append(f"    %% @key {label}".rstrip())
+            continue
+        steps = [keys[i] for i in frame["steps"] if i in keys]
+        key = to_name(label or frame["kind"], taken, frame["kind"])
+        taken.add(key)
+        title = _escaped(label) or " "
+        out += [f'    subgraph {key}["{title}"]', *(f"        {step}" for step in steps), "    end"]
+        out += [f"    %% {key}: @lane"] if frame["kind"] == "lane" else []
+    return out
 
 
 def rename_mermaid(code: str, node_id: str, label: str, taken: set[str]) -> tuple[str, str]:
@@ -566,10 +677,16 @@ def restyle_mermaid(code: str, target: str | list[str], look: dict) -> str:
         swaps.append((*edge.span, f'{link}|"{_escaped(label)}"|' if label else link))
     usual = reader.link_styles.get("default", {}).get("kind", "straight")
     kind = look.get("kind", "straight")
+    kind = "straight" if kind == "zigzag" else kind
     words = [f"interpolate {_CURVES.get(kind, 'linear')}"] if kind != usual else []
     words += [f"stroke:{look['stroke']}"] if look.get("stroke") else []
     new = [f"    linkStyle {edge.number} {' '.join(words)}"] if words else []
-    old = re.compile(rf"[ \t]*linkStyle[ \t]+{edge.number}[ \t][^\n]*(?:\n|$)")
+    remarks = [f"@{mark}" for mark in MARKS[1:] if look.get(mark)]
+    remarks += ["@zigzag"] if look.get("kind") == "zigzag" else []
+    new += [f"    %% link {edge.number}: {' '.join(remarks)}"] if remarks else []
+    old = re.compile(
+        rf"[ \t]*(?:linkStyle[ \t]+{edge.number}[ \t]|%%[ \t]*link {edge.number}:)[^\n]*(?:\n|$)"
+    )
     return _with_lines(_swapped(code, swaps), old, new)
 
 

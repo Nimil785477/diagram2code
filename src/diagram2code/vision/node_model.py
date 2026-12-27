@@ -42,11 +42,16 @@ _MIN_SCORE = -0.5
 _SHARED = 0.5  # part of the smaller box above which two boxes are one node
 
 
-@lru_cache(maxsize=1)
-def _model() -> list[np.ndarray]:
-    """Hidden weights, hidden bias, output weights, output bias."""
+@lru_cache(maxsize=2)
+def _model(paper: bool) -> list[np.ndarray]:
+    """
+    Hidden weights, hidden bias, output weights, output bias.
+
+    Photos and scans have an output of their own, because there writing looks more like symbols.
+    """
     data = json.loads(Path(__file__).with_name("node_model.json").read_text("utf-8"))
-    names = ("hidden_weights", "hidden_bias", "output_weights", "output_bias")
+    output = "photo_output" if paper else "output"
+    names = ("hidden_weights", "hidden_bias", f"{output}_weights", f"{output}_bias")
     layers = [np.array(data[name], dtype=np.float32) for name in names]
     if layers[0].shape != (len(layers[1]), INPUTS):
         raise ValueError("node model has the wrong shape")
@@ -216,11 +221,11 @@ def likely_nodes(gray: np.ndarray) -> np.ndarray:
     boxes = candidates(gray)
     if not len(boxes):
         return boxes
-    return pick(boxes, logit(_model(), views(gray, boxes)))
+    return pick(boxes, logit(_model(is_paper(gray)), views(gray, boxes)))
 
 
 def node_scores(gray: np.ndarray, boxes: list) -> list[float]:
     """How sure the model is that each box is a node, 0 being undecided."""
     if not boxes:
         return []
-    return logit(_model(), views(gray, np.array(boxes, np.float32))).tolist()
+    return logit(_model(is_paper(gray)), views(gray, np.array(boxes, np.float32))).tolist()

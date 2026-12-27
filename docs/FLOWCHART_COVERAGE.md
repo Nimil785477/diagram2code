@@ -1,10 +1,10 @@
 # Flowchart symbols: what is read, kept and drawn
 
-The list follows the 52 terms of the project's flowchart guide, which builds on ISO 5807, common
-drawing programs and Mermaid. "Name in code" is the word after `@` in the comments of Python and
+All 52 terms of the project's flowchart guide, which builds on ISO 5807, common drawing programs and
+Mermaid. Each one is read from a picture, kept in the code and drawn again. "Name in code" is the word after `@` in the comments of Python and
 JavaScript code. Mermaid uses its own shapes.
 
-## Read from a picture, kept in code and drawn again (36)
+## Symbols
 
 | Term | Name in code |
 | --- | --- |
@@ -29,26 +29,65 @@ JavaScript code. Mermaid uses its own shapes.
 | Direct-access storage | `disk` |
 | On-page connector, Off-page connector | `circle`, `offpage` |
 | Summing junction, Logical OR | `sum`, `or` |
-| Flowline | an arrow |
-| Curved arrow, Elbow | `curved`, `elbow` |
-| Loop-back | an arrow to an earlier step |
-| Branch label | the condition, or a comment after `return` |
-| Crossing without connection | followed straight on |
+| Fork, Join | `bar` |
+| Parallel mode | `parallel` |
+| Magnetic tape | `reel` |
+| Offline storage | `offline` |
+| Control transfer | `transfer` |
+| Junction | `dot` |
 
-On charts that were not used for training, 95 percent of these symbols are found and named
-correctly in clean exports, and 85 percent in generated sketches. Real handwriting is harder.
+## Arrows
 
-## Partly (6)
-
-| Term | What happens |
+| Term | In code, after `return` |
 | --- | --- |
-| Fork, Join | `bar` can be written and drawn. In a picture the bar is not recognised |
-| Dashed association | `dashed` can be written and drawn. Dashed lines are not read reliably |
-| Two-way link | becomes two arrows |
-| Junction dot | the lines are followed, the dot itself is not kept |
-| Offline storage | read as `merge`, which has the same outline |
+| Flowline | an arrow |
+| Curved arrow, Elbow | `@curved`, `@elbow` |
+| Dashed association | `@dashed` between two steps, or the line to a note |
+| Communication link | `@zigzag` |
+| Line jump | `@jump` |
+| Crossing without connection | followed straight on |
+| Two-way link | two arrows |
+| Loop-back | an arrow to an earlier step |
+| Branch label | the condition, or a comment |
+| Omission | `@omitted`, drawn as three dots |
+| On-page and off-page connectors | the two with the same letter are joined with `@continued` |
 
-## Not yet (10)
+## Around the steps
 
-Parallel mode, magnetic tape reel, line jump, communication link, control transfer, annotation,
-omission, swimlane, group and legend. They are ignored or can be mistaken for steps.
+| Term | In code |
+| --- | --- |
+| Annotation | `# @note Count it twice` above a step |
+| Group | `# @group Billing: check, pay` at the top |
+| Swimlane | `# @lane Sales: order, ship` at the top |
+| Legend | `# @key Dashed is optional` at the top. It is not a step |
+
+Mermaid writes groups and lanes as `subgraph` and notes as a `comment` shape. What Mermaid has no
+word for is kept in `%%` comments.
+
+## Forks and joins
+
+A bar starts all of its branches: `return [pack, invoice]`. So does another symbol with several ways
+out, if it is not a decision and has no text on them. A bar with several arrows into it waits for all
+of them. If a branch was never started, the join goes on when nothing else is left to do. Without a
+bar, branches that meet do not wait, and the step after them runs once for each.
+
+## How well they are read
+
+Measured on 416 validation drawings of the guide's terms, half clean and half sketched by a program.
+They were not used for training, but the training drawings come from the same generator, so expect
+less on charts in another style.
+
+| | |
+| --- | --- |
+| Drawings with every step and arrow right | 415 of 416 |
+| Symbols named correctly | 99.6% |
+
+For 104 of these drawings the code was also run and compared with the reference chart. It took the right
+steps for 103 of them. Real handwriting is much harder: about one arrow in three is wrong or missing.
+
+## Limits
+
+- Bars, dots and parallel lines are only read on clean pictures. On photos, only long bars are
+- A legend is recognised but not applied. If a chart gives a symbol its own meaning, that is not used
+- Offline storage without the line across it looks just like merge, and is read as `merge`
+- Lanes need lines that run along the whole chart

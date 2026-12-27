@@ -189,6 +189,27 @@ def extract_edge_labels(
     return found
 
 
+def read_words(gray: np.ndarray, side: float) -> str:
+    """Text in a part of a picture, without lines that run through it. Empty if there is none."""
+    if min(gray.shape[:2], default=0) < 6:
+        return ""
+    words = _loose_words(gray, [], side)
+    if not words:
+        return ""
+    left, top = min(w[0] for w in words), min(w[1] for w in words)
+    right, bottom = max(w[0] + w[2] for w in words), max(w[1] + w[3] for w in words)
+    crop = np.full((bottom - top + 6, right - left + 6), 255, np.uint8)
+    for x, y, w, h in words:
+        crop[y - top + 3 : y - top + 3 + h, x - left + 3 : x - left + 3 + w] = gray[
+            y : y + h, x : x + w
+        ]
+    zoom = float(np.clip(_LETTER_HEIGHT / float(np.median([w[3] for w in words])), 0.5, 5.0))
+    crop = cv2.resize(crop, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
+    crop = cv2.copyMakeBorder(crop, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+    text = _arrow_text(_read(crop, "--psm 6", least_sure=_SURE) or "")
+    return text if sum(c.isalnum() for c in text) >= 2 else ""
+
+
 def _answer(text: str) -> str:
     """Yes or No where the reading is only a letter off."""
     for answer, near in _NEARLY.items():

@@ -16,6 +16,7 @@ from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
 from diagram2code.vision.preprocess import dark_on_light, flatten_to_bgr
 from diagram2code.vision.read_colors import line_colors, read_colors
+from diagram2code.vision.read_context import Context, read_context
 from diagram2code.vision.shape_model import read_shapes
 from diagram2code.vision.trace_arrows import trace_arrows
 
@@ -42,6 +43,12 @@ def detect(image: bytes) -> dict[str, Any]:
     if not nodes:
         raise RequestError("No boxes found. Use a picture where each step has a clear outline.")
     edges = detect_edges(gray, nodes)
+    context = read_context(gray, {node.id: node.bbox for node in nodes}, edges)
+    if context.extra:
+        nodes = [node for node in nodes if node.id not in context.extra]
+        edges = [edge for edge in edges if not set(edge) & context.extra]
+    skipped = {frozenset(pair) for pair in context.skips}
+    edges = [edge for edge in edges if frozenset(edge) not in skipped]
     routes = trace_arrows(gray, nodes, edges)
     paths = {edge: route["path"] for edge, route in routes.items()}
     trails = {edge: route.pop("trail") for edge, route in routes.items()}
@@ -58,13 +65,78 @@ def detect(image: bytes) -> dict[str, Any]:
         node.id: {"shape": shape, **look}
         for node, shape, look in zip(nodes, read_shapes(gray, boxes), colors, strict=True)
     }
+    letters = {i for i, look in looks.items() if look["shape"] in ("circle", "offpage")}
+    labels = _labels(bgr, nodes, letters)
+    routes |= {pair: {"omitted": True} for pair in context.skips}
+    continued = _continued(looks, edges, labels)
+    routes |= {pair: {"continued": True} for pair in continued}
+    for node in nodes:
+        look = looks[node.id]
+        if look["shape"] in ("bar", "dot"):  # solid, so its inside is what is drawn
+            look["stroke"] = look.pop("fill", look.get("stroke", "black"))
+    nodes = [
+        Node(node.id, _with_tail(node.bbox)) if looks[node.id]["shape"] == "reel" else node
+        for node in nodes
+    ]
     height, width = gray.shape
     return {
         "flow": from_detection(
-            nodes, edges, _labels(bgr, nodes), texts, looks=looks, routes=routes, page=page
+            nodes,
+            [*edges, *context.skips, *continued],
+            labels,
+            texts,
+            looks=looks,
+            routes=routes,
+            page=page,
+            notes=context.notes,
+            frames=_frames(context),
         ),
         "size": [int(width), int(height)],
     }
+
+
+def _with_tail(box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """The box of a reel is often found without the line at its foot."""
+    x, y, w, h = box
+    return (x, y, max(w, round(1.33 * h)), h)
+
+
+def _frames(context: Context) -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": frame.kind,
+            "label": frame.label,
+            "steps": [] if frame.kind == "key" else frame.steps,
+            "bbox": [int(round(v)) for v in frame.box],
+        }
+        for frame in context.frames
+    ]
+
+
+def _continued(
+    looks: dict[int, dict], edges: list[tuple[int, int]], labels: dict[int, str]
+) -> list[tuple[int, int]]:
+    """
+    Pairs of connectors that stand for one line: the flow ends in one and goes on from the other.
+
+    Both have the same letter. Without readable letters, there must be only one such pair.
+    """
+    sources, targets = {a for a, _ in edges}, {b for _, b in edges}
+    pairs = []
+    for shape in ("circle", "offpage"):
+        marks = [i for i, look in looks.items() if look["shape"] == shape]
+        ends = [i for i in marks if i in targets and i not in sources]
+        begins = [i for i in marks if i in sources and i not in targets]
+        if len(ends) == len(begins) == 1:
+            first, second = labels.get(ends[0], ""), labels.get(begins[0], "")
+            if not first or not second or first.lower() == second.lower():
+                pairs.append((ends[0], begins[0]))
+            continue
+        for i in ends:
+            same = [k for k in begins if labels.get(i) and labels.get(k) == labels[i]]
+            if len(same) == 1:
+                pairs.append((i, same[0]))
+    return pairs
 
 
 def _along(path: list) -> np.ndarray:
@@ -75,9 +147,12 @@ def _along(path: list) -> np.ndarray:
     return np.stack([np.interp(at, steps, points[:, k]) for k in (0, 1)], axis=1)
 
 
-def _labels(bgr: np.ndarray, nodes: list[Node]) -> dict[int, str]:
-    """Text in the boxes, if the optional OCR extra is installed."""
-    found = {key: _clean(text) for key, text in extract_node_labels(bgr, nodes).items()}
+def _labels(bgr: np.ndarray, nodes: list[Node], letters: set[int]) -> dict[int, str]:
+    """Text in the boxes, if the optional OCR extra is installed. `letters` may have only one."""
+    found = {}
+    for key, text in extract_node_labels(bgr, nodes).items():
+        mark = re.fullmatch(r"\W*(\w{1,2})\W*", text) if key in letters else None
+        found[key] = mark[1].upper() if mark else _clean(text)
     return {key: text for key, text in found.items() if text}
 
 
@@ -105,6 +180,41 @@ def read(code: str, language: str, previous: Flow | None = None) -> dict[str, An
         return {"flow": place(read_code(code, language), previous)}
     except CodeError as error:
         return {"problem": {"message": str(error), "line": error.line}}
+
+
+def check(code: str, language: str, flow: Flow) -> dict[str, Any]:
+    """
+    Test the code against the diagram: {"right": bool, "message": str}.
+
+    Only code just as this app writes it is run. Code with anything else in it could do anything
+    on this computer, so it is read and compared, but not run.
+    """
+    from diagram2code.check_code import CannotRunError, check_code, compare
+
+    _check_language(language)
+    try:
+        found = read_code(code, language)
+    except CodeError as error:
+        return {"right": False, "message": f"Line {error.line}. {error}"}
+    is_ours = write_code(place(found, flow), language) == code
+    why = ""
+    if is_ours and language != "mermaid":
+        try:
+            report = check_code(flow, code, language)
+        except CannotRunError as error:
+            report, why = compare(flow, code, language), f" It was not run. {error}"
+    else:
+        report = compare(flow, code, language)
+        why = "" if is_ours else " It was read, not run, because it has code of your own in it."
+    if not report.is_right:
+        more = len(report.problems) - 1
+        rest = f" And {more} more." if more else ""
+        return {"right": False, "message": report.problems[0] + rest}
+    runs = f"{report.runs} run{'' if report.runs == 1 else 's'}"
+    tried = f" {runs} took every arrow." if report.runs else ""
+    if report.runs and report.walked < report.arrows:
+        tried = f" {runs} took {report.walked} of {report.arrows} arrows."
+    return {"right": True, "message": f"The code matches the diagram.{tried}{why}"}
 
 
 def rename(code: str, language: str, node_id: str, label: str, previous: Flow) -> dict[str, Any]:
@@ -168,7 +278,8 @@ def restyle(code: str, language: str, target: Any, look: dict, previous: Flow) -
         changed = restyle_mermaid(code, target, item)
     elif is_step:
         exits = sum(edge["from"] == target for edge in flow["edges"])
-        changed = _with_look(code, language, item["line"], write_node(item, exits > 1))
+        is_choice = exits > 1 and not item.get("every")
+        changed = _with_look(code, language, item["line"], write_node(item, is_choice))
     else:
         # The condition of a branch may already say the text. Then it is not repeated.
         for note in (write_arrow({**item, "label": ""}), write_arrow(item)):
@@ -221,7 +332,9 @@ def _with_note(code: str, language: str, line: int, target: str, note: str) -> s
     """The code with another comment after a return in this line."""
     sign = "#" if language == "python" else "//"
     lines = code.split("\n")
-    found = re.match(
+    line = _one_per_line(lines, line, target)
+    item = re.match(rf"(\s*{re.escape(target)}\b,?)\s*(?:{sign}.*)?$", lines[line - 1])
+    found = item or re.match(
         rf"(.*\breturn\b.*?\b{re.escape(target)}\b[^#\n]*?)\s*(?:{sign}.*)?$", lines[line - 1]
     )
     if not found:
@@ -230,10 +343,26 @@ def _with_note(code: str, language: str, line: int, target: str, note: str) -> s
     return "\n".join(lines)
 
 
+def _one_per_line(lines: list[str], line: int, target: str) -> int:
+    """Give every step of `return [a, b]` a line of its own, for the comment. The new line."""
+    found = re.match(r"(\s*)return \[([\w\s,]+)\](;?)\s*$", lines[line - 1])
+    names = re.findall(r"\w+", found[2]) if found else []
+    if len(names) < 2 or target not in names:
+        return line
+    inner = found[1] + ("  " if found[3] else "    ")
+    new = [f"{found[1]}return [", *(f"{inner}{name}," for name in names), f"{found[1]}]{found[3]}"]
+    lines[line - 1 : line] = new
+    return line + 1 + names.index(target)
+
+
 def _moved(flow: Flow, node_id: str, name: str) -> Flow:
     nodes = [{**n, "id": name} if n["id"] == node_id else n for n in flow["nodes"]]
     edges = [{**e, **{k: name for k in ("from", "to") if e[k] == node_id}} for e in flow["edges"]]
-    return {**flow, "nodes": nodes, "edges": edges}
+    frames = [
+        {**f, "steps": [name if i == node_id else i for i in f["steps"]]}
+        for f in flow.get("frames", [])
+    ]
+    return {**flow, "nodes": nodes, "edges": edges, **({"frames": frames} if frames else {})}
 
 
 def _check_language(language: str) -> None:

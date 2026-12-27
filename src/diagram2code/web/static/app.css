@@ -322,6 +322,67 @@ body {
   stroke: var(--stroke, #fff);
 }
 
+.way .is-hint {
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.way .dots {
+  fill: var(--line-color, var(--ink));
+}
+
+/* Fork bars and junction dots are solid. The lines of parallel mode have no outline. */
+.is-bar .shape,
+.is-dot .shape {
+  fill: var(--stroke, var(--ink));
+}
+
+.is-parallel .shape {
+  stroke: transparent;
+}
+
+.frame rect {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: calc(var(--pen, 2) * 0.7);
+}
+
+.frame.is-group rect {
+  stroke-dasharray: 9 6;
+}
+
+.frame.is-key rect {
+  fill: var(--sheet);
+  stroke: var(--ink);
+}
+
+.frame text,
+.note-mark text {
+  fill: var(--soft);
+  font-family: var(--lettering);
+  dominant-baseline: central;
+  user-select: none;
+}
+
+.note-mark path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: calc(var(--pen, 2) * 0.8);
+}
+
+.note-mark .leader {
+  stroke-dasharray: 5 5;
+}
+
+.on-dark .frame text,
+.on-dark .note-mark text {
+  fill: #dbe3ec;
+}
+
+.on-dark .note-mark path {
+  stroke: #fff;
+}
+
 .styler {
   display: flex;
   flex-wrap: wrap;

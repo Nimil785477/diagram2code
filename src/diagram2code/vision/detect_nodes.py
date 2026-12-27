@@ -19,6 +19,7 @@ import numpy as np
 
 from diagram2code.schema import Node
 from diagram2code.vision.detect_shapes import detect_rectangles
+from diagram2code.vision.find_bars import find_bars, is_disc
 from diagram2code.vision.node_model import likely_nodes, node_scores
 from diagram2code.vision.preprocess import binarize, fine_ink, is_paper, on_blank_paper
 
@@ -31,9 +32,13 @@ _MAX_SIDE = 2600  # px, largest picture to work on
 _MAX_RIM = 9  # px a solid shape may reach beyond the box found inside it
 _SAME = 0.5  # shared part of the smaller box above which two boxes are one node
 _TWINS = 0.6  # intersection over union above which model and rules mean the same node
-_RULED_OUT = -6.0  # score below which the model is sure that something is not a node
+_RULED_OUT = -5.0  # score below which the model is sure that something is not a node
+_DOUBTED = -2.0  # the same, where the rules find many things that the model does not
 _CERTAIN = 4.0  # score above which it is sure that it is one
+_LIKELY = 1.0  # score from which a node counts that the rules do not find, such as a triangle
 _SPECK = 0.3  # part of the usual side of a node, below which a mark is dirt on the paper
+_HEAD = 0.36  # height of a large arrowhead next to that of a node
+_TOUCH = 4.0  # px between an arrowhead and the node it points at, at most
 _ENOUGH = 12  # largest nodes to take the usual side from, or many specks would hide it
 _MOST = 0.82  # part of the nodes that model and rules must agree on
 
@@ -44,18 +49,34 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
     # Decided once, on the picture as it came: resizing smooths the grain of a photo away.
     paper = is_paper(gray)
     if not paper:
-        boxes = _agreed(gray, boxes, _outlined(gray))
+        boxes = _agreed(gray, _without_heads(boxes), _without_heads(_outlined(gray)))
+    boxes = _without_heads(boxes)
     if not boxes:
         return []
     side = float(np.median(sorted((min(box[2:]) for box in boxes), reverse=True)[:_ENOUGH]))
+    # Charts with many small circles have nodes of two sizes. The larger ones count for marks.
+    large = float(np.percentile([min(box[2:]) for box in boxes], 75))
     for box in _dots(gray, _NODE_SIDES[-1] / side):
-        if all(_shared(box, other) == 0.0 for other in boxes):
+        # Next to a large node a small dot is an arrowhead.
+        if box[2] > _SPECK * large and all(_shared(box, other) == 0.0 for other in boxes):
             boxes.append(box)
     if paper:
         boxes = [box for box in boxes if min(box[2:]) > _SPECK * side]
     ink = fine_ink(gray)
     whole = [tuple(int(round(v)) for v in _to_outer_edge(ink, box)) for box in boxes]
+    whole += [tuple(int(round(v)) for v in box) for box, _ in find_bars(gray, boxes, large)]
     return [Node(i, box) for i, box in enumerate(sorted(whole))]
+
+
+def _without_heads(boxes: list[Box]) -> list[Box]:
+    """The boxes without hollow arrowheads: small ones that touch a much larger one."""
+    kept = []
+    for box in boxes:
+        x, y, w, h = box
+        around = (x - _TOUCH, y - _TOUCH, w + 2 * _TOUCH, h + 2 * _TOUCH)
+        if not any(min(w, h) < _HEAD * min(b[2:]) and _shared(around, b) > 0.0 for b in boxes):
+            kept.append(box)
+    return kept
 
 
 def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Box]:
@@ -64,6 +85,10 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
     On a chart with even outlines the two agree on almost every node, and then the rules are
     trusted with the rest. On a clean scan of a sketch they do not, and only the model counts.
     """
+    # The model does not look for very large boxes, but it knows one when it sees it.
+    fresh = [box for box in outlined if all(_shared(box, other) < 0.2 for other in likely)]
+    sure = [s > _CERTAIN for s in node_scores(gray, fresh)]
+    likely = [*likely, *(box for box, yes in zip(fresh, sure, strict=True) if yes)]
     placed, alone = [], []
     for box in likely:
         same = max(outlined, key=lambda other: _overlap(box, other), default=box)
@@ -72,9 +97,13 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
         else:
             alone.append(box)
     missed = [box for box in outlined if all(_shared(box, other) < 0.2 for other in placed)]
-    if len(placed) < _MOST * max(len(likely), len(placed) + len(missed)):
+    side = float(np.median([min(box[2:]) for box in placed or [(0, 0, 0, 0)]]))
+    missed = [box for box in missed if min(box[2:]) > _SPECK * side]  # not an arrowhead
+    if len(placed) < _MOST * len(likely):
         return likely
-    for boxes, least in ((alone, _CERTAIN), (missed, _RULED_OUT)):
+    # Many outlines that the model does not see are doubtful, on a clean scan of a sketch too.
+    agree = len(placed) >= _MOST * (len(placed) + len(missed))
+    for boxes, least in ((alone, _LIKELY), (missed, _RULED_OUT if agree else _DOUBTED)):
         for box, score in zip(boxes, node_scores(gray, boxes), strict=True):
             if score > least and all(_shared(box, other) < 0.2 for other in placed):
                 placed.append(box)
@@ -128,7 +157,8 @@ def _dots(gray: np.ndarray, scale: float) -> Iterator[Box]:
     )
     for x, y, w, h, area in stats[1:count]:
         if max(w, h) <= 1.2 * min(w, h) and max(w, h) <= 48 and 0.7 < area / (w * h) < 0.88:
-            yield tuple(float(v) / scale for v in (x, y, w, h))
+            if is_disc(dark, x + (w - 1) / 2, y + (h - 1) / 2, max(w, h) / 2):
+                yield tuple(float(v) / scale for v in (x, y, w, h))
 
 
 def _typical_side(gray: np.ndarray, ink) -> float | None:

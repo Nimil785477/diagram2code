@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 
 from .flow import CodeError, Flow, to_label
-from .look import Look, read_arrow, read_chart, read_node
+from .look import Look, read_arrow, read_chart, read_frame, read_node, read_note
 from .mermaid import read_mermaid
 
 _NOT_STEPS = {"run", "main"}
@@ -23,6 +23,7 @@ class _Step:
     label: str
     exits: list[tuple[str, str, int, Look]] = field(default_factory=list)  # target, label, line
     look: Look = field(default_factory=dict)
+    every: bool = False  # goes on along all of its ways out
 
 
 def read_code(code: str, language: str) -> Flow:
@@ -31,7 +32,9 @@ def read_code(code: str, language: str) -> Flow:
     reader = {"python": _python, "javascript": _javascript}.get(language)
     if reader is None:
         raise ValueError(f"Unknown language: {language}")
-    steps, start, look = reader(code)
+    steps, start, remarks = reader(code)
+    look = next((found for text, line in remarks if (found := read_chart(text, line))), {})
+    frames = [found for text, _ in remarks if (found := read_frame(text))]
     if not steps:
         raise CodeError("No steps yet. A step is a function that takes ctx.", 1)
 
@@ -56,9 +59,19 @@ def read_code(code: str, language: str) -> Flow:
                 edge = {"from": step.name, "to": target, "label": label, "line": line}
                 edges.append({**edge, **arrow})
     return {
-        "nodes": [{"id": s.name, "label": s.label, "line": s.line, **s.look} for s in steps],
+        "nodes": [
+            {
+                "id": s.name,
+                "label": s.label,
+                "line": s.line,
+                **({"shape": "process", "every": True} if s.every else {}),
+                **s.look,
+            }
+            for s in steps
+        ],
         "edges": edges,
         **({"look": look} if look else {}),
+        **({"frames": frames} if frames else {}),
     }
 
 
@@ -66,22 +79,23 @@ def read_code(code: str, language: str) -> Flow:
 
 
 def _look_above(comments: list[tuple[int, str]]) -> Look:
-    """The look in the comments right above a step, given as (line, text)."""
-    for line, text in comments:
-        look = read_node(text, line)
-        if look is not None:
-            return look
-    return {}
+    """The look and the note in the comments right above a step, given as (line, text)."""
+    looks = [look for line, text in comments if (look := read_node(text, line)) is not None]
+    notes = [note for _, text in comments if (note := read_note(text))]
+    return {**(looks[0] if looks else {}), **({"note": notes[0]} if notes else {})}
 
 
-def _python(code: str) -> tuple[list[_Step], list[tuple[str, int]], Look]:
+Remarks = list[tuple[str, int]]  # comments about the whole chart, and their lines
+
+
+def _python(code: str) -> tuple[list[_Step], list[tuple[str, int]], Remarks]:
     try:
         tree = ast.parse(code)
     except SyntaxError as error:
         raise CodeError(f"Python cannot read this line: {error.msg}.", error.lineno or 1) from None
     lines = code.splitlines()
     steps, start = [], []
-    charts = [read_chart(t.strip()[1:], i) for i, t in enumerate(lines, 1) if t.startswith("#")]
+    remarks = [(t.strip()[1:], i) for i, t in enumerate(lines, 1) if t.startswith("#")]
     for item in tree.body:
         if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
             if item.name in _NOT_STEPS or not item.args.args or item.args.args[0].arg != "ctx":
@@ -99,7 +113,7 @@ def _python(code: str) -> tuple[list[_Step], list[tuple[str, int]], Look]:
         elif isinstance(item, ast.Assign) and isinstance(item.value, ast.List | ast.Tuple):
             if any(isinstance(t, ast.Name) and t.id == "START" for t in item.targets):
                 start = [(e.id, e.lineno) for e in item.value.elts if isinstance(e, ast.Name)]
-    return steps, start, next((look for look in charts if look), {})
+    return steps, start, remarks
 
 
 def _python_exits(body: list[ast.stmt], why: str, step: _Step, lines: list[str]) -> None:
@@ -128,6 +142,16 @@ def _python_return(value: ast.expr | None, why: str, step: _Step, lines: list[st
         rest = lines[value.lineno - 1].encode()[value.end_col_offset :].decode()
         comment, look = read_arrow(rest.partition("#")[2].strip(), value.lineno)
         step.exits.append((value.id, comment or why, value.lineno, look))
+    elif isinstance(value, ast.List | ast.Tuple):
+        names = [item for item in value.elts if isinstance(item, ast.Name)]
+        step.every = step.every or len(names) > 1
+        for item in names:
+            # A comment belongs to the last step before it.
+            alone = item is names[-1] or item.lineno != names[names.index(item) + 1].lineno
+            if alone:
+                _python_return(item, why, step, lines)
+            else:
+                step.exits.append((item.id, why, item.lineno, {}))
     elif isinstance(value, ast.IfExp):
         _python_return(value.body, _python_reason(value.test), step, lines)
         _python_return(value.orelse, why, step, lines)
@@ -216,10 +240,9 @@ class _JavaScript:
         return self.code[self.tokens[first].start : self.tokens[last].end]
 
 
-def _javascript(code: str) -> tuple[list[_Step], list[tuple[str, int]], Look]:
+def _javascript(code: str) -> tuple[list[_Step], list[tuple[str, int]], Remarks]:
     js = _JavaScript(code)
-    remarks = [(c.line, c.text[2:]) for c in js.comments if c.text.startswith("//")]
-    charts = [read_chart(text, line) for line, text in remarks]
+    remarks = [(c.text[2:], c.line) for c in js.comments if c.text.startswith("//")]
     steps: list[_Step] = []
     start: list[tuple[str, int]] = []
     i = 0
@@ -240,7 +263,7 @@ def _javascript(code: str) -> tuple[list[_Step], list[tuple[str, int]], Look]:
             i = close + 1
         else:
             i = js.pairs.get(i, i) + 1
-    return steps, start, next((look for look in charts if look), {})
+    return steps, start, remarks
 
 
 def _js_above(js: _JavaScript, begins: int) -> list[tuple[int, str]]:
@@ -332,11 +355,17 @@ def _js_return(js: _JavaScript, first: int, end: int, why: str, step: _Step) -> 
         _js_return(js, question + 1, colon, _js_reason(js, first, question - 1), step)
         _js_return(js, colon + 1, end, why, step)
         return
+    if js.text(first) == "[" and js.pairs.get(first) == end - 1:
+        names = [k for k in range(first + 1, end - 1) if js.tokens[k].kind == "word"]
+        step.every = step.every or len(names) > 1
+        for k in names:
+            _js_return(js, k, k + 1, why, step)
+        return
     if end - first == 1 and js.tokens[first].kind == "word":
         token = js.tokens[first]
         if token.text not in {"null", "undefined"}:
             rest = js.code[token.end :].partition("\n")[0]
-            note = re.match(r"\s*;?\s*//\s*(.*)", rest)
+            note = re.match(r"\s*\]?\s*[;,]?\s*//\s*(.*)", rest)
             label, look = read_arrow(note[1] if note else "", token.line)
             step.exits.append((token.text, label or why, token.line, look))
 

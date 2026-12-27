@@ -14,6 +14,7 @@ import numpy as np
 from diagram2code.predictors.arrowhead import fill_hollow_heads
 from diagram2code.predictors.image_evidence import drawn_by_hand, reading_scale
 from diagram2code.schema import Node
+from diagram2code.vision.dashes import join_dashed_connectors
 from diagram2code.vision.preprocess import fine_ink, is_paper, page_lines
 
 Edge = tuple[int, int]
@@ -24,13 +25,17 @@ _REACH = 34.0  # px, the same for arrows that stop short
 _STRAIGHT = 0.045  # how far a straight arrow may stray from its chord, as a part of its length
 _MIN_BEND = 5.0  # px it must stray at least to count as bent
 _SQUARE = 6.0  # degrees a line of an elbow may lean, and more if drawn by hand
+_DASHED = 0.25  # part of an arrow that is gaps, at least, to call it dashed
+_ARCH = 16  # px around a crossing where an arch over the other line is looked for
+_TURN = 105.0  # degrees the lines of a zigzag turn at least, twice in opposite directions
 _STEP = 26.0  # px between the points that describe a curve
 
 
 def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict[Edge, dict]:
     """
-    {edge: {"kind": "straight", "elbow" or "curved", "path": [[x, y], ...], "trail": points}}
+    {edge: {"kind": ..., "path": [[x, y], ...], "trail": points}}, some with "dashed" or "jump"
 
+    The kind is "straight", "elbow", "curved" or "zigzag".
     The path runs from the first box to the second, in pixels of the picture. The trail is the same
     way with all its points, right on the ink. Edges that cannot be followed are left out.
     """
@@ -48,6 +53,7 @@ def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict
         ink, [{"id": str(i), "bbox": list(box)} for i, box in boxes.items()]
     )
     ink &= ~page_lines(ink, boxes.values())
+    gaps = join_dashed_connectors(ink, list(boxes.values()))
     fill_hollow_heads(ink, list(boxes.values()))
     lines = ink.astype(np.uint8)
     for x, y, w, h in boxes.values():
@@ -66,7 +72,76 @@ def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict
         kind, points = _describe(way, by_hand)
         path = [[int(round(v / scale)) for v in point] for point in points]
         found[(source, target)] = {"kind": kind, "path": path, "trail": way / scale}
+        if gaps.any() and _on(gaps, way) > _DASHED:
+            found[(source, target)]["dashed"] = True
+    # A line that passes under an arch is broken there, so it cannot be followed.
+    middles = {i: np.array([x + w / 2, y + h / 2]) for i, (x, y, w, h) in boxes.items()}
+    ways = {edge: np.array(route["path"], float) * scale for edge, route in found.items()}
+    ways |= {e: np.array([middles[e[0]], middles[e[1]]]) for e in edges if e not in found}
+    _mark_jumps(ink, found, ways, scale)
     return found
+
+
+def _mark_jumps(
+    ink: np.ndarray, found: dict[Edge, dict], ways: dict[Edge, np.ndarray], scale: float
+) -> None:
+    """Mark arrows that hop over another one with a small arch. The place itself is blank."""
+    edges = list(ways)
+    for i, a in enumerate(edges):
+        for b in edges[i + 1 :]:
+            if set(a) & set(b):
+                continue
+            first, second = ways[a], ways[b]
+            at = _crossing(first, second)
+            if at is None:
+                continue
+            x, y = np.rint(at).astype(int)
+            around = ink[max(y - _ARCH, 0) : y + _ARCH + 1, max(x - _ARCH, 0) : x + _ARCH + 1]
+            middle = ink[max(y - 2, 0) : y + 3, max(x - 2, 0) : x + 3]
+            if middle.any() or around.mean() < 0.04:
+                continue
+            strays = []
+            for edge, way in ((a, first), (b, second)):
+                if edge not in found:
+                    strays.append(0.0)
+                    continue
+                trail = found[edge]["trail"] * scale
+                near = trail[np.hypot(*(trail - at).T) < _ARCH]
+                strays.append(_stray(near, way) if len(near) else 0.0)
+            if max(strays) > 4.0:
+                found[a if strays[0] >= strays[1] else b]["jump"] = True
+
+
+def _stray(points: np.ndarray, way: np.ndarray) -> float:
+    """How far points are at most from the straight pieces of a way."""
+    away = np.full(len(points), np.inf)
+    for a, b in zip(way, way[1:], strict=False):
+        along = b - a
+        share = np.clip((points - a) @ along / max(along @ along, 1e-9), 0, 1)
+        away = np.minimum(away, np.hypot(*(points - a - share[:, None] * along).T))
+    return float(away.max())
+
+
+def _crossing(first: np.ndarray, second: np.ndarray) -> np.ndarray | None:
+    for a, b in zip(first, first[1:], strict=False):
+        for c, d in zip(second, second[1:], strict=False):
+            u, v = b - a, d - c
+            cross = u[0] * v[1] - u[1] * v[0]
+            if abs(cross) < 1e-9:
+                continue
+            s = ((c - a)[0] * v[1] - (c - a)[1] * v[0]) / cross
+            t = ((c - a)[0] * u[1] - (c - a)[1] * u[0]) / cross
+            if 0.05 < s < 0.95 and 0.05 < t < 0.95:
+                return a + s * u
+    return None
+
+
+def _on(mask: np.ndarray, way: np.ndarray) -> float:
+    """Part of a way that lies on a mask."""
+    near = cv2.dilate(mask.astype(np.uint8), np.ones((3, 3), np.uint8))
+    x, y = np.rint(way).astype(int).T
+    height, width = mask.shape
+    return float(near[np.clip(y, 0, height - 1), np.clip(x, 0, width - 1)].mean())
 
 
 def _away(points: np.ndarray, box) -> np.ndarray:
@@ -164,6 +239,8 @@ def _describe(way: np.ndarray, by_hand: bool) -> tuple[str, np.ndarray]:
                 ends[:, axis] = ends[:, axis].mean()
         return "straight", ends
     corners = _corners(way, 3.0 * slack)
+    if _is_zigzag(corners):
+        return "zigzag", corners
     if _is_square(corners, (3.5 if by_hand else 1.0) * _SQUARE):
         return "elbow", _squared(corners)
     steps = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(way, axis=0).T))])
@@ -192,6 +269,17 @@ def _is_square(corners: np.ndarray, lean: float) -> bool:
         if long > 14 and math.degrees(math.atan2(short, long)) > lean:
             return False
     return True
+
+
+def _is_zigzag(corners: np.ndarray) -> bool:
+    """True for a flash: the line turns back sharply, and then back again."""
+    if not 4 <= len(corners) <= 7:
+        return False
+    steps = np.diff(corners, axis=0)
+    angle = np.degrees(np.arctan2(steps[:, 1], steps[:, 0]))
+    turns = (np.diff(angle) + 180) % 360 - 180
+    sharp = [turn for turn in turns if abs(turn) > _TURN]
+    return len(sharp) == 2 and sharp[0] * sharp[1] < 0
 
 
 def _squared(corners: np.ndarray) -> np.ndarray:

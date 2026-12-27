@@ -312,6 +312,29 @@ class ConnectorTracer:
             found.setdefault((tail, head), clear)
         return found, spurious
 
+    def has_second_line(self, a: int, b: int, straight_pairs: list[tuple[int, int]]) -> bool:
+        """
+        True if another line than the straight arrow spans the gap between two boxes.
+
+        Text beside an arrow can touch both boxes at small distances, but is shorter than the gap.
+        """
+        explained = self.explained_ports(straight_pairs)
+        ends: dict[int, set[int]] = {}
+        for i, port in enumerate(self.ports):
+            if i not in explained and port.box in (a, b):
+                ends.setdefault(port.component, set()).add(port.box)
+        (ax, ay, aw, ah), (bx, by, bw, bh) = self._boxes[a], self._boxes[b]
+        across = max(ax - bx - bw, bx - ax - aw)
+        down = max(ay - by - bh, by - ay - ah)
+        for component, boxes in ends.items():
+            _, _, w, h = self._bounds[component]
+            if (
+                len(boxes) == 2
+                and (w if across >= down else h) >= max(across, down) - 2.5 * PORT_MARGIN
+            ):
+                return True
+        return False
+
     def _interrupted(self, by_component: dict[int, list[int]]) -> dict[tuple[int, int], float]:
         """Connectors cut in two by their own label: one half leaves a box, one reaches a box."""
         halves = []

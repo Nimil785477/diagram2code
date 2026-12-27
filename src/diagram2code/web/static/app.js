@@ -229,6 +229,63 @@ function squareWay(from, to) {
   return [a, [a[0], y], [b[0], y], b];
 }
 
+/** Points along a line, about `step` apart. */
+function pointsOn(d, step = 6) {
+  const path = make("path", { d });
+  const length = path.getTotalLength();
+  const count = Math.max(2, Math.ceil(length / step));
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const { x, y } = path.getPointAtLength((length * i) / count);
+    return [x, y];
+  });
+}
+
+/** Where two lines of points cross, as [index in the first, point], or null. */
+function crossingOf(first, second) {
+  for (let i = 2; i < first.length - 2; i++) {
+    const [[ax, ay], [bx, by]] = [first[i - 1], first[i]];
+    for (let j = 2; j < second.length - 2; j++) {
+      const [[cx, cy], [dx, dy]] = [second[j - 1], second[j]];
+      const cross = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+      if (Math.abs(cross) < 1e-9) continue;
+      const s = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / cross;
+      const t = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / cross;
+      if (s >= 0 && s <= 1 && t >= 0 && t <= 1) return [i, [ax + s * (bx - ax), ay + s * (by - ay)]];
+    }
+  }
+  return null;
+}
+
+/** The same line with a small arch over every other line that it crosses. */
+function withJumps(line, others, size) {
+  const points = pointsOn(line.d);
+  const r = 0.7 * size;
+  const hops = others.map((d) => crossingOf(points, pointsOn(d))).filter(Boolean).sort((a, b) => a[0] - b[0]);
+  if (!hops.length) return line;
+  const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > r;
+  let d = `M${points[0]}`;
+  let at = 1;
+  for (const [index, spot] of hops) {
+    for (; at < index; at++) if (far(points[at], spot)) d += ` L${points[at]}`;
+    const [p, q] = [points[index - 1], points[index]];
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const [ux, uy] = [((q[0] - p[0]) / length) * r, ((q[1] - p[1]) / length) * r];
+    d += ` L${spot[0] - ux},${spot[1] - uy} A${r},${r} 0 0 ${ux >= 0 ? 1 : 0} ${spot[0] + ux},${spot[1] + uy}`;
+    while (at < points.length - 1 && !far(points[at], spot)) at++;
+  }
+  for (; at < points.length; at++) d += ` L${points[at]}`;
+  return { ...line, d };
+}
+
+/** A flash halfway along a straight line. */
+function flash(a, b) {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [u, v] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+  const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const r = Math.min(16, length / 5);
+  return [a, [mx + u * r * 0.7 - v * r, my + v * r * 0.7 + u * r], [mx - u * r * 0.7 + v * r, my - v * r * 0.7 - u * r], b];
+}
+
 /** An arrow: the way it takes in the picture, or a clear one if there is no picture. */
 function route(edge, from, to, flow) {
   const [a, b] = [middle(from.bbox), middle(to.bbox)];
@@ -238,6 +295,7 @@ function route(edge, from, to, flow) {
     return { d: `M${right - 24},${y} C${right - 24},${y - 44} ${right + 44},${y - 20} ${right},${y + 18}`, at: [right + 14, y - 26] };
   }
   let points = edge.path?.length > 1 ? edge.path : edge.kind === "elbow" ? squareWay(from, to) : null;
+  if (!points && edge.kind === "zigzag") points = flash(edgeOf(from, b), edgeOf(to, a));
   if (points) {
     points = points.map((p) => [...p]);
     const last = points.length - 1;
@@ -314,7 +372,10 @@ function show(flow) {
     n.rim = n.strokes[0];
   });
 
+  const frames = (flow.frames || []).filter((f) => f.bbox);
   const corners = [
+    ...frames.flatMap(({ bbox: [x, y, w, h] }) => [[x, y], [x + w, y + h]]),
+    ...flow.nodes.filter((n) => n.note).flatMap(({ bbox: [x, y, w, h] }) => [[x + w + 220, y + h]]),
     ...flow.nodes.flatMap(({ bbox: [x, y, w, h] }) => [[x, y], [x + w, y + h]]),
     ...flow.edges.flatMap((e) => e.path || []),
   ];
@@ -347,10 +408,16 @@ function show(flow) {
     parts.push(make("image", { class: "picture", href: page.picture.url, width, height }));
   }
 
+  for (const frame of frames) parts.push(drawFrame(frame, size));
   const glow = make("g");
   parts.push(glow);
+  const lines = new Map(flow.edges.map((e) => [e, route(e, byId[e.from], byId[e.to], flow)]));
   for (const edge of flow.edges) {
-    const line = route(edge, byId[edge.from], byId[edge.to], flow);
+    let line = lines.get(edge);
+    if (edge.jump) {
+      const others = flow.edges.filter((e) => e !== edge && !e.omitted && !e.continued);
+      line = withJumps(line, others.map((e) => lines.get(e).d), size);
+    }
     const name = `${byId[edge.from].label} to ${byId[edge.to].label}`;
     const way = make("g", { class: "way", tabindex: 0, role: "button", "aria-label": `Arrow from ${name}` });
     way.dataset.from = edge.from;
@@ -358,9 +425,16 @@ function show(flow) {
     const color = edge.stroke || look.arrow;
     if (color) way.style.setProperty("--line-color", color);
     way.append(make("path", { class: "grip", d: line.d }));
-    const drawn = make("path", { class: "line", d: line.d, "marker-end": tipFor(color) });
-    if (edge.dashed) drawn.setAttribute("stroke-dasharray", "7 5");
-    way.append(drawn);
+    if (edge.omitted) {
+      way.append(...dotsAt(line, edge, byId, size));
+    } else if (edge.continued) {
+      // The line goes on elsewhere, so it is only hinted at.
+      way.append(make("path", { class: "line is-hint", d: line.d, "stroke-dasharray": "1 8" }));
+    } else {
+      const drawn = make("path", { class: "line", d: line.d, "marker-end": tipFor(color) });
+      if (edge.dashed) drawn.setAttribute("stroke-dasharray", "7 5");
+      way.append(drawn);
+    }
     if (edge.label) {
       wrap(edge.label, 18).forEach((text, i, all) =>
         way.append(make("text", { x: line.at[0], y: line.at[1] + (i - (all.length - 1) / 2) * size, "font-size": size * 0.88 }, text)),
@@ -371,9 +445,11 @@ function show(flow) {
 
   for (const node of flow.nodes) {
     const [x, y, w, h] = node.bbox;
-    const cx = x + w / 2;
+    const cx = x + (node.drawn === "reel" ? Math.min(w, h) : w) / 2; // the tail of a reel is empty
     const [down, wide] = roomFor(node.drawn);
-    const step = make("g", { class: "step", tabindex: 0, role: "button", "aria-label": `${node.label}. Press Enter to rename.` });
+    if (node.note) parts.push(drawNote(node, flow, size));
+    const isMark = ["bar", "dot", "parallel"].includes(node.drawn);
+    const step = make("g", { class: `step${isMark ? ` is-${node.drawn}` : ""}`, tabindex: 0, role: "button", "aria-label": `${node.label}. Press Enter to rename.` });
     step.dataset.id = node.id;
     if (!isFirst && !known.has(node.id)) step.classList.add("is-new");
     const [fill, stroke] = [node.fill || look.fill, node.stroke || look.stroke];
@@ -388,6 +464,11 @@ function show(flow) {
     glow.append(halo);
     step.append(make("path", { class: "shape", d: line(node.rim, true) }));
     node.strokes.slice(1).forEach((s) => step.append(make("path", { class: "inner", d: line(s) })));
+    if (isMark) {
+      step.append(make("title", {}, node.label));
+      parts.push(step);
+      continue;
+    }
     const room = (w * wide) / (size * 0.52);
     const lines = wrap(node.label, Math.max(6, Math.floor(room)));
     const longest = Math.max(...lines.map((l) => l.length));
@@ -402,10 +483,57 @@ function show(flow) {
   canvas.toggleAttribute("hidden", false);
   $("compare-field").hidden = !page.picture;
   $("diagram").classList.remove("is-stale");
-  $("copy").disabled = $("download").disabled = false;
+  $("copy").disabled = $("download").disabled = $("check").disabled = false;
   if (focused) canvas.querySelector(`.step[data-id="${CSS.escape(focused)}"]`)?.focus();
   showStyler();
   followCaret();
+}
+
+/** A group, a lane or a legend behind the steps, with its name. */
+function drawFrame({ kind, label, bbox: [x, y, w, h] }, size) {
+  const frame = make("g", { class: `frame is-${kind}` });
+  frame.append(make("rect", { x, y, width: w, height: h, rx: kind === "group" ? 4 : 0 }));
+  const words = wrap(kind === "key" ? label || "Key" : label || "", Math.max(8, Math.floor(w / (0.5 * size))));
+  const middleY = kind === "key" ? y + h / 2 - ((words.length - 1) / 2) * size * 1.2 : y - size * 0.55;
+  if (label || kind === "key") {
+    words.forEach((text, i) => {
+      const lift = kind === "key" ? 0 : words.length - 1;
+      const at = kind === "group" ? { x: x + 2, "text-anchor": "start" } : { x: x + w / 2, "text-anchor": "middle" };
+      frame.append(make("text", { ...at, y: middleY + (i - lift) * size * 1.2, "font-size": size * 0.95 }, text));
+    });
+  }
+  return frame;
+}
+
+/** A remark in an open bracket, on the side of its step where there is room. */
+function drawNote(node, flow, size) {
+  const [x, y, w, h] = node.bbox;
+  const words = wrap(node.note, 22);
+  const wide = Math.max(...words.map((l) => l.length)) * size * 0.52 + 14;
+  const gap = 34;
+  const cy = y + h / 2;
+  const isTaken = (left) =>
+    flow.nodes.some((n) => n !== node && left < n.bbox[0] + n.bbox[2] && n.bbox[0] < left + wide + gap && y < n.bbox[1] + n.bbox[3] && n.bbox[1] < y + h);
+  const isLeft = isTaken(x + w) && !isTaken(x - wide - gap);
+  const at = isLeft ? x - gap : x + w + gap;
+  const tick = isLeft ? -9 : 9;
+  const half = Math.max(0.62 * size * words.length + 4, 0.3 * h);
+  const note = make("g", { class: "note-mark" });
+  note.append(make("path", { class: "leader", d: `M${isLeft ? x : x + w},${cy} L${at},${cy}` }));
+  note.append(make("path", { d: `M${at + tick},${cy - half} L${at},${cy - half} L${at},${cy + half} L${at + tick},${cy + half}` }));
+  words.forEach((text, i) =>
+    note.append(make("text", { x: at + tick, y: cy + (i - (words.length - 1) / 2) * size * 1.18, "font-size": size * 0.95, "text-anchor": isLeft ? "end" : "start" }, text)),
+  );
+  return note;
+}
+
+/** Three dots for steps that were left out. */
+function dotsAt(line, edge, byId, size) {
+  const [a, b] = [middle(byId[edge.from].bbox), middle(byId[edge.to].bbox)];
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  return [-1, 0, 1].map((k) =>
+    make("circle", { class: "dots", r: size * 0.17, cx: line.at[0] + ((b[0] - a[0]) / length) * k * size * 0.75, cy: line.at[1] + ((b[1] - a[1]) / length) * k * size * 0.75 }),
+  );
 }
 
 // -- Shapes and colours ----------------------------------------------------------------------
@@ -419,8 +547,9 @@ const LIMITS = {
 const hasLook = (flow) =>
   Boolean(
     flow.look ||
-      flow.nodes.some((n) => n.fill || n.stroke || n.text || n.shape) ||
-      flow.edges.some((e) => e.kind || e.dashed || e.stroke),
+      flow.frames ||
+      flow.nodes.some((n) => n.fill || n.stroke || n.text || n.shape || n.note) ||
+      flow.edges.some((e) => e.kind || e.dashed || e.stroke || e.jump || e.omitted || e.continued),
   );
 
 function styledItem() {
@@ -667,9 +796,12 @@ async function finishNaming(keep) {
 
 const shapeOf = (flow) =>
   JSON.stringify([
-    flow.nodes.map((n) => [n.id, n.label, n.drawn, n.fill, n.stroke, n.text]).sort(),
-    flow.edges.map((e) => [e.from, e.to, e.label, e.kind, Boolean(e.dashed), e.stroke]).sort(),
+    flow.nodes.map((n) => [n.id, n.label, n.drawn, n.fill, n.stroke, n.text, n.note, Boolean(n.every)]).sort(),
+    flow.edges
+      .map((e) => [e.from, e.to, e.label, e.kind, ...[e.dashed, e.jump, e.omitted, e.continued].map(Boolean), e.stroke])
+      .sort(),
     flow.look,
+    (flow.frames || []).map((f) => [f.kind, f.label, f.steps]),
   ]);
 
 async function changeLanguage(language) {
@@ -700,6 +832,25 @@ async function changeLanguage(language) {
     say("code-note", `Written from the diagram.${kept} ${hasLook(next.flow) ? LIMITS[language] : ""}`);
   }
 }
+
+/** Run the code and compare every way through it with the diagram. */
+async function testCode() {
+  clearTimeout(waiting);
+  await readCode();
+  if (page.problemLine || !page.flow) return;
+  const turn = page.turn;
+  $("check").disabled = true;
+  say("code-note", "Testing the code…");
+  try {
+    const found = await ask("check", { code: input.value, language: page.language, flow: page.flow });
+    if (turn === page.turn) say("code-note", found.message, !found.right);
+  } catch (error) {
+    if (turn === page.turn) say("code-note", error.message, true);
+  } finally {
+    $("check").disabled = false;
+  }
+}
+$("check").addEventListener("click", testCode);
 
 // -- Wiring ----------------------------------------------------------------------------------
 

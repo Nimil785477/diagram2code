@@ -10,8 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
+from diagram2code.vision.find_bars import solid_shape
 from diagram2code.vision.node_model import views
-from diagram2code.vision.preprocess import is_paper
+from diagram2code.vision.preprocess import fine_ink, is_paper
 
 SIDE = 32  # px, side of the view the model gets
 MARGIN = 0.12  # part of the box shown around it on each side
@@ -46,7 +47,27 @@ def read_shapes(gray: np.ndarray, boxes: list) -> list[str]:
     score = logits(layers, views(gray, np.array(boxes, np.float32), SIDE, MARGIN))
     start = _HEAD_START if is_paper(gray) else 0.0
     score += np.array([start if shape in _USUAL else 0.0 for shape in shapes])
-    return [_by_width(shapes[i], box) for i, box in zip(score.argmax(axis=1), boxes, strict=True)]
+    named = [
+        solid_shape(gray, box) or _by_width(shapes[i], box)
+        for i, box in zip(score.argmax(axis=1), boxes, strict=True)
+    ]
+    if "circle" in named:
+        ink = fine_ink(gray)
+        named = [
+            "reel" if shape == "circle" and _has_tail(ink, box) else shape
+            for shape, box in zip(named, boxes, strict=True)
+        ]
+    return named
+
+
+def _has_tail(ink: np.ndarray, box) -> bool:
+    """True if a level line runs from the foot of a circle to the right, as on a tape reel."""
+    x, y, w, h = box
+    reach = max(round(0.08 * h), 2)
+    rows = ink[max(int(y + h) - reach, 0) : int(y + h) + reach + 1]
+    tail = rows[:, int(x + 0.62 * w) : int(x + 1.18 * w)]
+    beyond = rows[:, int(x + 1.7 * w) : int(x + 1.9 * w)]
+    return tail.shape[1] > 6 and tail.any(axis=0).mean() > 0.95 and not beyond.any()
 
 
 def _by_width(shape: str, box) -> str:

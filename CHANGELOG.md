@@ -15,7 +15,7 @@
   right. Changing the code redraws the diagram.
 - An arrowhead reader (`arrowhead_model.json`): a small network fitted to labelled line ends. It
   replaces hand-made templates and also reads hollow arrowheads.
-- The web app keeps the look of a picture: 30 kinds of symbols, fill, outline, text, arrow and page
+- The web app keeps the look of a picture: 36 kinds of symbols, fill, outline, text, arrow and page
   colours, and the way of curved and square arrows. The look is written into the code, as comments
   in Python and JavaScript and as native styles in Mermaid, and can be changed in the diagram.
 - Text beside every arrow, not only at decisions, also where it touches the line.
@@ -28,6 +28,11 @@
 - A node model (`vision/node_model.json`) that finds boxes, diamonds and ovals drawn by hand, with
   open corners or writing that touches the outline.
 - Hand-drawn connectors whose arrowhead is not attached to the line.
+- All 52 terms of the flowchart guide. New are fork and join bars, parallel lines, junction dots,
+  magnetic tape, offline storage, control transfer, dashed and zigzag arrows, line jumps, left out
+  steps, connectors with the same letter, notes, groups, lanes and legends.
+- `diagram2code check` and **Test code** in the web app. They run the code and compare every way
+  through it with the chart.
 - CI check that installs the built wheel and runs a benchmark from it.
 
 ### Changed
@@ -52,6 +57,9 @@
 - The scripts that build training pictures and fit the bundled models. The package never used them.
 
 ### Fixed
+- Code for a fork started one of its branches instead of all of them. A join now waits for all
+  branches.
+- Triangles, databases, disks and displays were often missed or took another name.
 - Specks on paper are no longer taken for steps.
 - Triangles (merge, extract), collate and sort symbols are found in pictures.
 - Text in nodes lost its first or last letter, or came with stray characters from the outline.

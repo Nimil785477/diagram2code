@@ -19,7 +19,7 @@ MODEL = ROOT / "src/diagram2code/vision/shape_model.json"
 
 def test_the_app_can_draw_every_shape_the_model_knows() -> None:
     known = json.loads(MODEL.read_text(encoding="utf-8"))["shapes"]
-    assert len(known) == 30
+    assert len(known) == 33
     assert set(known) <= set(SHAPES)
     code = (ROOT / "src/diagram2code/web/static/shapes.js").read_text(encoding="utf-8")
     assert all(f'case "{shape}"' in code for shape in SHAPES if shape != "process")

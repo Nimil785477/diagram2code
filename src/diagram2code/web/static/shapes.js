@@ -32,12 +32,17 @@ const SYMBOLS = {
   collate: "Collate",
   merge: "Merge",
   extract: "Extract",
+  offline: "Offline storage",
+  transfer: "Control transfer",
+  reel: "Magnetic tape",
   offpage: "Off-page connector",
   sum: "Summing junction",
   or: "Or",
   loop_start: "Loop start",
   loop_end: "Loop end",
   bar: "Fork or join",
+  parallel: "Parallel mode",
+  dot: "Junction",
 };
 
 /** Part of an ellipse as points. Angles in degrees, clockwise from the right. */
@@ -64,6 +69,14 @@ function rounded(w, h, r) {
 
 function sheet(x, y, w, h) {
   return closed([[x, y], [x + w, y], ...wave(x, y + 0.91 * h, w, 0.09 * h).reverse()]);
+}
+
+/** A flat strip along the longer side of a box: all of it if it is flat itself. */
+function barOf(w, h, share) {
+  const [long, short] = [Math.max(w, h), Math.min(w, h)];
+  const thick = short < 0.36 * long ? short : share * short;
+  const [a, b] = [(short - thick) / 2, (short + thick) / 2];
+  return closed(w >= h ? [[0, a], [w, a], [w, b], [0, b]] : [[a, 0], [b, 0], [b, h], [a, h]]);
 }
 
 /** Strokes of a symbol in a box from 0, 0 to w, h. */
@@ -139,7 +152,20 @@ function strokesOf(shape, w, h) {
       return [closed([[cut, 0], [w - cut, 0], [w, cut], [w, h], [0, h], [0, cut]])];
     case "loop_end":
       return [closed([[0, 0], [w, 0], [w, h - cut], [w - cut, h], [cut, h], [0, h - cut]])];
-    case "bar": return [closed([[0, 0.4 * h], [w, 0.4 * h], [w, 0.6 * h], [0, 0.6 * h]])];
+    case "offline":
+      return [closed([[0, 0], [w, 0], [cx, h]]), [[0.15 * w, 0.3 * h], [0.85 * w, 0.3 * h]]];
+    case "transfer": return [closed([[0, 0], [w, cy], [0, h]])];
+    case "reel": {
+      const r = small / 2;
+      return [arc(r, cy, r, r, 0, 360), [[r, cy + r], [w, cy + r]]];
+    }
+    case "bar": return [barOf(w, h, 0.2)];
+    case "parallel": {
+      // The outline is only there to click on and for arrows to end at. It is not drawn.
+      const rim = barOf(w, h, 0.24);
+      return w >= h ? [rim, rim.slice(0, 2), rim.slice(2, 4)] : [rim, rim.slice(1, 3), rim.slice(3, 5)];
+    }
+    case "dot": return [arc(cx, cy, small / 2, small / 2, 0, 360)];
     default: return [box];
   }
 }
@@ -152,7 +178,7 @@ function roomFor(shape) {
     trapezoid: [0.5, 0.78], subroutine: [0.5, 0.74], preparation: [0.5, 0.74],
     database: [0.58, 0.88], disk: [0.5, 0.72], memory: [0.58, 0.8], document: [0.45, 0.92],
     documents: [0.56, 0.82], circle: [0.5, 0.74], oval: [0.5, 0.8], collate: [1.22, 1.2],
-    sum: [1.22, 1.6], or: [1.22, 1.6], bar: [0.86, 1], delay: [0.5, 0.78], display: [0.5, 0.72],
+    sum: [1.22, 1.6], or: [1.22, 1.6], offline: [0.62, 0.36], transfer: [0.5, 0.5], reel: [0.5, 0.55], delay: [0.5, 0.78], display: [0.5, 0.72],
   };
   return places[shape] || [0.5, 0.92];
 }
