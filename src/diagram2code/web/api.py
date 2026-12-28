@@ -15,7 +15,7 @@ from diagram2code.schema import Node
 from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
-from diagram2code.vision.preprocess import flatten_to_bgr, to_gray
+from diagram2code.vision.preprocess import flatten_to_bgr, is_paper, to_gray
 from diagram2code.vision.read_colors import line_colors, read_colors
 from diagram2code.vision.read_context import Context, read_context
 from diagram2code.vision.shape_model import read_shapes
@@ -162,7 +162,12 @@ def _along(path: list) -> np.ndarray:
 def _labels(bgr: np.ndarray, nodes: list[Node], letters: set[int]) -> dict[int, str]:
     """Text in the boxes, if the optional OCR extra is installed. `letters` may have only one."""
     found = {}
+    # In a photo, one or two letters are often strokes that belong to something else.
+    drawn = not is_paper(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
     for key, text in extract_node_labels(bgr, nodes).items():
+        if drawn and re.fullmatch(r"[A-Za-z0-9]{1,2}", text):
+            found[key] = text
+            continue
         mark = re.fullmatch(r"\W*(\w{1,2})\W*", text) if key in letters else None
         found[key] = mark[1].upper() if mark else _clean(text)
     return {key: text for key, text in found.items() if text}

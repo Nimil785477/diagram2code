@@ -31,6 +31,7 @@ _SMALL_SIDE = 130  # px, the same for a reading that only looks for small start 
 _MAX_SIDE = 2600  # px, largest picture to work on
 _MAX_RIM = 9  # px a solid shape may reach beyond the box found inside it
 _SAME = 0.5  # shared part of the smaller box above which two boxes are one node
+_ALIKE = 0.2  # part by which the sides of two boxes of one size differ, at most
 _TWINS = 0.6  # intersection over union above which model and rules mean the same node
 _RULED_OUT = -5.0  # score below which the model is sure that something is not a node
 _DOUBTED = -2.0  # the same, where the rules find many things that the model does not
@@ -63,8 +64,9 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
     # Charts with many small circles have nodes of two sizes. The larger ones count for marks.
     large = float(np.percentile([min(box[2:]) for box in boxes], 75))
     for box in _dots(gray, _NODE_SIDES[-1] / side):
-        # Next to a large node a small dot is an arrowhead.
-        if box[2] > _SPECK * large and all(_shared(box, other) == 0.0 for other in boxes):
+        # Next to a large node a small dot is an arrowhead, and so is one with its tip at a node.
+        near = _around(box, 0.9 * box[2])
+        if box[2] > _SPECK * large and all(_shared(near, other) == 0.0 for other in boxes):
             boxes.append(box)
     if paper:
         boxes = [box for box in boxes if min(box[2:]) > _SPECK * side]
@@ -128,11 +130,15 @@ def _without_heads(boxes: list[Box]) -> list[Box]:
     """The boxes without hollow arrowheads: small ones that touch a much larger one."""
     kept = []
     for box in boxes:
-        x, y, w, h = box
-        around = (x - _TOUCH, y - _TOUCH, w + 2 * _TOUCH, h + 2 * _TOUCH)
-        if not any(min(w, h) < _HEAD * min(b[2:]) and _shared(around, b) > 0.0 for b in boxes):
+        near, side = _around(box, _TOUCH), min(box[2:])
+        if not any(side < _HEAD * min(b[2:]) and _shared(near, b) > 0.0 for b in boxes):
             kept.append(box)
     return kept
+
+
+def _around(box: Box, rim: float) -> Box:
+    x, y, w, h = box
+    return (x - rim, y - rim, w + 2 * rim, h + 2 * rim)
 
 
 def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Box]:
@@ -165,9 +171,17 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
         return likely
     # Many outlines that the model does not see are doubtful, on a clean scan of a sketch too.
     agree = len(missed) < 2 or len(placed) >= _MOST * (len(placed) + len(missed))
-    if agree and missed:  # small circles are often doubted, but seldom anything else
+    if agree and missed:
+        # Small circles are often doubted, and boxes with a single letter. A box with words in it
+        # that is as large as the others is one of them.
         ink = fine_ink(gray)
-        placed += [box for box in missed if _is_round(ink, box) and _has_text(ink, box)]
+        sizes = [box[2:] for box in placed]
+        placed += [
+            box
+            for box in missed
+            if (_is_round(ink, box) or _is_alike(box[2:], sizes) and _is_free(box, alone))
+            and _has_text(ink, box)
+        ]
     for boxes, least in ((alone, _LIKELY), (missed, _RULED_OUT if agree else _DOUBTED)):
         for box, score in zip(boxes, node_scores(gray, boxes), strict=True):
             if score > least and all(_shared(box, other) < 0.2 for other in placed):
@@ -366,6 +380,16 @@ def _has_text(ink: np.ndarray, box: Box) -> bool:
         ):
             return True
     return False
+
+
+def _is_free(box: Box, others: list[Box]) -> bool:
+    return all(_shared(box, other) < 0.2 for other in others)
+
+
+def _is_alike(size: tuple[float, float], others: list[tuple[float, float]]) -> bool:
+    """True if at least half of the others are as wide and as high."""
+    same = [max(abs(size[k] - other[k]) / size[k] for k in (0, 1)) < _ALIKE for other in others]
+    return len(same) > 1 and 2 * sum(same) >= len(same)
 
 
 def _is_round(ink: np.ndarray, box: Box) -> bool:

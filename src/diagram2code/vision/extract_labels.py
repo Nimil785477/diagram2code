@@ -16,6 +16,7 @@ from diagram2code.schema import Node
 from diagram2code.vision.preprocess import fine_ink
 
 _LETTER_HEIGHT = 34  # px, a size Tesseract reads well
+_FEW_LETTERS = 1.3  # width next to height, up to which the writing can be a single letter
 _OPPOSITE = {"yes": "no", "true": "false", "y": "n"}
 _OPPOSITE |= {no: yes for yes, no in _OPPOSITE.items()}
 _NEARLY = {
@@ -129,10 +130,19 @@ def extract_node_labels(bgr_img, nodes: list[Node]) -> dict[int, str]:
         text = _read(gray, "--psm 6")
         if text is None:
             return {}
+        height, width = gray.shape
+        if not text and width < _FEW_LETTERS * height:
+            text = _one_letter(_read(gray, "--psm 10") or "")
         if text:
             labels[n.id] = text
 
     return labels
+
+
+def _one_letter(text: str) -> str:
+    """What the reader for single characters found, or nothing if it is not one or two letters."""
+    text = text.strip(" .,:;'`|_-")
+    return text if text.isalnum() and len(text) <= 2 else ""
 
 
 def extract_edge_labels(

@@ -36,6 +36,9 @@
 - Charts without arrowheads. Lines run from the foot of a step to the top of the next one, and leave a
   diamond at its sides.
 - Drop shadows are taken out before a picture is read.
+- Boxes with only one or two letters, such as A and B, keep them as their name.
+- Charts in the usual look of Mermaid: pale boxes with a pale outline, also on a coloured page, dotted
+  arrows that cross, and thick arrows that are no longer taken for bars.
 - CI check that installs the built wheel and runs a benchmark from it.
 - [The website](https://nimil785477.github.io/diagram2code/): the web app without installing anything. The
   engine runs in the browser with Pyodide and a WebAssembly build of Tesseract, and pictures are not uploaded.

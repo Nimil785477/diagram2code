@@ -88,9 +88,16 @@ def _bars(solid: np.ndarray, ink: np.ndarray) -> list[Box]:
     boxes = []
     for x, y, w, h, area in stats[1:count].tolist():
         if w >= _LONG and h <= _BAR[1] and w >= _ASPECT * h and area > 0.78 * w * h:
-            if _touched(ink, x, y, w, h):
+            if _touched(ink, x, y, w, h) and not _goes_on(solid, x, y, w, h):
                 boxes.append((x, y, w, h))
     return boxes
+
+
+def _goes_on(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
+    """True for the straight part of a thick arrow, which goes on at one of its ends."""
+    rows = slice(max(y - h // 2, 0), y + h + h // 2 + 1)
+    beyond = [column for column in (x - 4, x + w + 3) if 0 <= column < solid.shape[1]]
+    return any(solid[rows, column].sum() >= 0.6 * h for column in beyond)
 
 
 def _touched(ink: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
@@ -160,14 +167,21 @@ def _dots(solid: np.ndarray, ink: np.ndarray) -> list[Box]:
             continue
         if not is_disc(solid, x + (w - 1) / 2, y + (h - 1) / 2, max(w, h) / 2, most):
             continue
-        angle = np.linspace(0, 2 * np.pi, 72, endpoint=False)
-        reach = max(w, h) / 2 + 5
-        xs = np.clip(np.rint(x + w / 2 + reach * np.cos(angle)).astype(int), 0, ink.shape[1] - 1)
-        ys = np.clip(np.rint(y + h / 2 + reach * np.sin(angle)).astype(int), 0, ink.shape[0] - 1)
-        ring = ink[ys, xs] > 0
-        if (ring & ~np.roll(ring, 1)).sum() >= 3:
+        # Corners of an arrowhead look like the ends of lines, but only close by.
+        if all(_lines_out(ink, (x, y, w, h), away) >= 3 for away in (5, 10)):
             boxes.append((x, y, w, h))
     return boxes
+
+
+def _lines_out(ink: np.ndarray, box: Box, away: float) -> int:
+    """How many strokes cross a circle around a dot."""
+    x, y, w, h = box
+    angle = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+    reach = max(w, h) / 2 + away
+    xs = np.clip(np.rint(x + w / 2 + reach * np.cos(angle)).astype(int), 0, ink.shape[1] - 1)
+    ys = np.clip(np.rint(y + h / 2 + reach * np.sin(angle)).astype(int), 0, ink.shape[0] - 1)
+    ring = ink[ys, xs] > 0
+    return int((ring & ~np.roll(ring, 1)).sum())
 
 
 def is_disc(solid: np.ndarray, x: float, y: float, radius: float, most: float = 0.4) -> bool:
