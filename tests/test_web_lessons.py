@@ -68,3 +68,18 @@ def test_a_link_or_an_older_version_starts_without_the_open_picture() -> None:
     text = (STATIC / "share.js").read_text(encoding="utf-8")
     body = re.split(r"async function openPacked", text)[1]
     assert body.index("lessons.beginText()") < body.index("page.flow = null")
+
+
+def test_a_new_picture_wins_over_everything_that_is_still_going_on() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    opening = app.split("async function openPicture")[1].split("\n}\n")[0]
+    assert "waited === waitFor.turn" in opening
+    assert "turn !== page.turn" not in opening  # other work also counts these turns
+    for name in ("restyle", "changeLanguage", "testCode"):
+        assert "waitFor.isBusy" in app.split(f"async function {name}")[1][:200]
+
+
+def test_only_pictures_are_taken_from_a_history_file() -> None:
+    text = (STATIC / "history.js").read_text(encoding="utf-8")
+    assert "isPicture(data)" in text.split("async function addVersions")[1]
+    assert "innerHTML" not in text

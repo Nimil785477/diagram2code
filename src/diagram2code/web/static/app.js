@@ -12,6 +12,7 @@ const page = {
   styled: null, // what the look controls change: { step: id } or { arrow: [from, to] }
   problemLine: 0,
   turn: 0, // only the newest answer counts
+  known: "", // the code that the engine was last asked to read
   fresh: new Set(), // lines that changed while another language was open
 };
 
@@ -67,25 +68,36 @@ function forgetPicture() {
   view.part = null;
 }
 
+/** Read a picture and show it. Only a newer picture, chart or version can take its place. */
 async function openPicture(file, isExample = false) {
-  const turn = ++page.turn;
   const waited = waitFor.begin(file);
+  const isNewest = () => waited === waitFor.turn;
   try {
     const png = await toPng(file);
+    // What was typed a moment ago still belongs to the diagram that is open.
+    if (page.flow && input.value !== page.known) await readCode();
     const found = await ask("detect", png);
-    const written = await ask("write", { flow: found.flow, language: page.language });
-    if (turn !== page.turn) return;
+    let language, written;
+    do {
+      if (!isNewest()) return;
+      language = waitFor.language || page.language;
+      written = await ask("write", { flow: found.flow, language });
+    } while (language !== (waitFor.language || page.language)); // a tab was clicked meanwhile
+    if (!isNewest()) return;
+    page.turn++; // nothing that was asked about the old diagram counts any more
+    clearTimeout(waiting);
     lessons.finish();
+    page.language = language;
     forgetPicture();
     tabs.forget();
-    page.picture = { url: URL.createObjectURL(png), size: found.size };
+    page.picture = { id: crypto.randomUUID(), url: URL.createObjectURL(png), size: found.size, png };
     setCode(written.code);
     show(written.flow);
     if (hasLook(written.flow)) say("code-note", LIMITS[page.language]);
     say("diagram-note", `${describe(written.flow)} Double-click a step to name it.`);
     lessons.begin(png, written.flow, isExample);
   } catch (error) {
-    if (turn === page.turn) {
+    if (isNewest()) {
       say("diagram-note", error.message, true);
       say("code-note", page.flow ? "This is still the diagram from before." : "");
     }
@@ -546,7 +558,7 @@ function showStyler() {
 /** Change some of the look of the chosen step or arrow, in the code and so in the diagram. */
 async function restyle(changes) {
   const item = styledItem();
-  if (!item) return;
+  if (!item || waitFor.isBusy) return;
   if (page.problemLine) {
     say("diagram-note", "Fix the marked line first, then change how it looks.", true);
     return;
@@ -652,6 +664,7 @@ function setCode(code, canUndo = false) {
     input.setSelectionRange(0, 0);
     input.scrollTop = input.scrollLeft = 0;
   }
+  page.known = code;
   page.problemLine = 0;
   say("code-note", "Change the code and the diagram follows.");
   paint();
@@ -688,6 +701,7 @@ function goTo(id) {
 let waiting;
 async function readCode(previous = page.flow) {
   const turn = ++page.turn;
+  page.known = input.value;
   try {
     const found = await ask("read", { code: input.value, language: page.language, previous });
     if (turn !== page.turn) return;
@@ -740,7 +754,7 @@ async function finishNaming(keep) {
   $("namer").hidden = true;
   const label = $("name").value.trim();
   const step = page.flow.nodes.find((n) => n.id === id);
-  if (!keep || !id || !label || label === step.label) return;
+  if (!keep || !id || !label || label === step.label || waitFor.isBusy) return;
   const turn = ++page.turn;
   try {
     const done = await ask("rename", { code: input.value, language: page.language, node_id: id, label, previous: page.flow });
@@ -770,6 +784,11 @@ const shapeOf = (flow) =>
   ]);
 
 async function changeLanguage(language) {
+  if (waitFor.isBusy) {
+    waitFor.language = language; // for the picture that is being read
+    tabs.draw();
+    return;
+  }
   if (page.problemLine) {
     say("code-note", `Fix line ${page.problemLine} before you change the language.`, true);
     return;
@@ -782,9 +801,11 @@ async function changeLanguage(language) {
     return;
   }
   clearTimeout(waiting);
-  page.drafts[was] = { code: input.value, shape: shapeOf(page.flow), isOwn: await hasOwnCode(was) };
-  const draft = page.drafts[language];
   const turn = ++page.turn;
+  const left = { code: input.value, shape: shapeOf(page.flow), isOwn: await hasOwnCode(was) };
+  if (turn !== page.turn) return;
+  page.drafts[was] = left;
+  const draft = page.drafts[language];
   const isCurrent = draft?.shape === shapeOf(page.flow);
   const next = isCurrent
     ? { code: draft.code, ...(await ask("read", { code: draft.code, language, previous: page.flow })) }
@@ -817,6 +838,7 @@ async function hasOwnCode(language) {
 
 /** Run the code and compare every way through it with the diagram. */
 async function testCode() {
+  if (waitFor.isBusy) return;
   clearTimeout(waiting);
   await readCode();
   if (page.problemLine || !page.flow) return;
@@ -864,6 +886,7 @@ async function openChart(text) {
   try {
     const chart = isLink(text) ? await unpackLink(text) : text;
     if (!chart) throw new Error();
+    waitFor.stop();
     page.language = "mermaid";
     lessons.beginText();
     forgetPicture();

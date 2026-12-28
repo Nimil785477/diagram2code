@@ -77,10 +77,14 @@ function checked(packed) {
 }
 
 /** Put a kept diagram in both panes. */
-async function openPacked(packed) {
+async function openPacked(packed, picture = null) {
   const { language, code, places } = checked(packed);
-  lessons.beginText(); // it does not belong to the picture that is open now
+  waitFor.stop();
+  // It does not belong to the picture that is open now.
+  if (picture) lessons.again(packed.lesson);
+  else lessons.beginText();
   forgetPicture();
+  page.picture = picture;
   tabs.forget();
   page.language = language;
   page.flow = null;
@@ -131,56 +135,6 @@ $("copy-link").addEventListener("click", async () => {
   $("link-note").textContent = "Link copied.";
 });
 $("share-box").addEventListener("close", () => lessons.ask("You are sharing this diagram."));
-
-// -- Earlier versions ------------------------------------------------------------------------
-
-const KEPT = 30;
-let keeping;
-/** Remember this version, once nothing has changed for a while. */
-function keepVersion() {
-  clearTimeout(keeping);
-  keeping = setTimeout(() => {
-    if (!page.flow || page.problemLine) return;
-    const versions = memory.read("versions", []);
-    if (versions[0]?.code === input.value) return;
-    const steps = page.flow.nodes.slice(0, 3).map((n) => n.label);
-    versions.unshift({ at: Date.now(), title: steps.join(", "), count: page.flow.nodes.length, ...pack() });
-    versions.length = Math.min(versions.length, KEPT);
-    while (versions.length && !memory.write("versions", versions)) versions.pop();
-  }, 2500);
-}
-
-function listVersions() {
-  const versions = memory.read("versions", []);
-  $("versions").replaceChildren(
-    ...versions.map((version) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "row";
-      const title = document.createElement("strong");
-      title.textContent = version.title || "Diagram";
-      const about = document.createElement("span");
-      const when = new Date(version.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-      about.textContent = `${when}, ${count(version.count, "step")}, ${LANGUAGES[version.language]}`;
-      row.append(title, about);
-      row.addEventListener("click", () => {
-        $("history-box").close();
-        openPacked(version).catch((error) => say("diagram-note", error.message, true));
-      });
-      return row;
-    }),
-  );
-  $("no-versions").hidden = versions.length > 0;
-  $("forget-versions").disabled = !versions.length;
-}
-$("history").addEventListener("click", () => {
-  listVersions();
-  $("history-box").showModal();
-});
-$("forget-versions").addEventListener("click", () => {
-  memory.write("versions", undefined);
-  listVersions();
-});
 
 // -- The diagram as a file -------------------------------------------------------------------
 

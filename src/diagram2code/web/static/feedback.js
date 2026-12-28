@@ -34,8 +34,19 @@ const lessons = {
     if (!lessons.isOn || !current || current.isExample || current.isPictureSent || !current.picture) return;
     current.isPictureSent = true;
     const picture = await smaller(current.picture);
+    current.isStored = true;
     await send({ part: "picture", id: current.id, picture, size: current.size, read: current.read });
   },
+  /** The number under which the open picture was sent, if it was. */
+  get number() {
+    return lessons.current?.isStored ? lessons.current.id : undefined;
+  },
+  /** A version with its picture is opened again. What is corrected now still belongs to that picture. */
+  again(id) {
+    lessons.beginText();
+    if (id) Object.assign(lessons.current, { id, isStored: true });
+  },
+
   /** What the person made of it. Only sent if it is new. */
   finish() {
     const { current } = lessons;

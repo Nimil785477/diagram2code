@@ -1012,6 +1012,8 @@ body {
 
 .row {
   display: grid;
+  grid-template-columns: 64px 1fr;
+  column-gap: 12px;
   width: 100%;
   padding: 8px 4px;
   border: 0;
@@ -1025,6 +1027,15 @@ body {
 
 .row:hover {
   background: var(--film);
+}
+
+.row img {
+  grid-row: span 2;
+  align-self: center;
+  width: 64px;
+  height: 44px;
+  border: 1px solid var(--rule);
+  object-fit: contain;
 }
 
 .row strong {

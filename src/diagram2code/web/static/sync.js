@@ -50,9 +50,10 @@ const tabs = {
   },
   draw() {
     const changed = [];
+    const here = waitFor.language || page.language;
     for (const button of $("languages").children) {
       const { language } = button.dataset;
-      const isHere = language === page.language;
+      const isHere = language === here;
       const { code } = tabs.written[language] || {};
       const isNew = !isHere && code !== undefined && code !== tabs.seen[language];
       const lines = isNew ? newLines(tabs.seen[language], code).length : 0;
@@ -118,7 +119,7 @@ for (const [language, name] of Object.entries(LANGUAGES)) {
   sign.className = "tab-sign";
   button.append(name, sign);
   button.addEventListener("click", () => {
-    if (language !== page.language) changeLanguage(language);
+    if (language !== page.language || waitFor.isBusy) changeLanguage(language);
   });
   $("languages").append(button);
 }

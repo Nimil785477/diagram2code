@@ -8,7 +8,16 @@ const waitFor = {
   turn: 0,
   clock: 0,
   url: null,
+  language: null, // the tab that was chosen while the picture is read
 
+  get isBusy() {
+    return waitFor.url !== null;
+  },
+  /** Something else is opened: the picture that is being read is not wanted any more. */
+  stop() {
+    waitFor.end(waitFor.turn);
+    waitFor.turn++;
+  },
   begin(file) {
     const turn = ++waitFor.turn;
     clearInterval(waitFor.clock);
@@ -31,7 +40,7 @@ const waitFor = {
     return turn;
   },
   end(turn) {
-    if (turn !== waitFor.turn) return; // a newer picture is being read
+    if (turn !== waitFor.turn || !waitFor.isBusy) return; // a newer picture is being read
     clearInterval(waitFor.clock);
     $("reading").hidden = $("writing").hidden = true;
     $("panes").removeAttribute("aria-busy");
@@ -39,5 +48,7 @@ const waitFor = {
     URL.revokeObjectURL(waitFor.url);
     waitFor.url = null;
     $("reading-picture").removeAttribute("src");
+    waitFor.language = null;
+    tabs.draw();
   },
 };

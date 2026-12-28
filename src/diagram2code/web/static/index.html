@@ -174,12 +174,16 @@
 
     <dialog id="history-box" class="box" aria-labelledby="history-title">
       <h2 id="history-title">History</h2>
-      <p>The last 30 versions of your diagrams, without the original pictures. They are kept in this browser only.</p>
+      <p>Your last 100 versions, with the pictures they were read from. They are kept in this browser only. Save them as a file to keep them for longer or to open them in another browser.</p>
       <div id="versions" class="rows"></div>
       <p id="no-versions" class="small">Nothing here yet. A version is added when you pause for a moment.</p>
+      <p id="history-note" class="small" role="status"></p>
       <form method="dialog" class="box-end">
+        <button id="save-versions" class="button" type="button">Save as a file</button>
+        <button id="add-versions" class="button" type="button">Open a file</button>
         <button id="forget-versions" class="button" type="button">Clear history</button>
         <button class="button">Close</button>
+        <input id="versions-file" type="file" accept=".json,application/json" hidden />
       </form>
     </dialog>
 
@@ -240,10 +244,11 @@
     <script src="engine.js"></script>
     <script src="shapes.js"></script>
     <script src="app.js"></script>
-    <script src="sync.js"></script>
     <script src="wait.js"></script>
+    <script src="sync.js"></script>
     <script src="view.js"></script>
     <script src="share.js"></script>
+    <script src="history.js"></script>
     <script src="examples.js"></script>
     <script src="feedback.js"></script>
     <script src="start.js"></script>

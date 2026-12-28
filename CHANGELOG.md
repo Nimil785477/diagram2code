@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Added
+- History keeps the pictures too, up to 100 versions. It can be saved as a file and opened in another browser.
+
 ### Fixed
+- A new picture is always shown. Before, the old diagram came back if the code had just been changed or a
+  tab was clicked while the picture was read.
 - `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.
 - Shared diagrams: the last graph that was sent for a picture belonged to the next picture.
 
