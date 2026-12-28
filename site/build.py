@@ -136,6 +136,8 @@ def build(out: Path, cache: Path = CACHE) -> None:
         shutil.rmtree(out)
     shutil.copytree(PACKAGE / "web" / "static", out)
     shutil.copy(HERE / "engine.js", out / "engine.js")
+    for proof in HERE.glob("google*.html"):  # shows Google who owns the website
+        shutil.copy(proof, out)
     engine = out / "engine"
     engine.mkdir()
     files = engine_files(cache)

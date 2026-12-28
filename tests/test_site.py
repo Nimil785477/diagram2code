@@ -45,6 +45,16 @@ def test_the_engine_package_is_complete_and_always_the_same(builder) -> None:
     assert not [n for n in names if "static/" in n or n.endswith("server.py") or ".pyc" in n]
 
 
+def test_googles_proof_of_ownership_is_on_the_website_only(
+    builder, tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(builder, "engine_files", lambda cache: {})
+    builder.build(tmp_path / "site")
+    proofs = [p.name for p in (tmp_path / "site").glob("google*.html")]
+    assert proofs == ["google1b482f8e52d85cfc.html"]
+    assert not list((SITE.parent / "src").rglob("google*.html"))
+
+
 def test_the_website_engine_answers_like_the_installed_one() -> None:
     installed = SITE.parent / "src/diagram2code/web/static/engine.js"
     for file in (SITE / "engine.js", installed):
