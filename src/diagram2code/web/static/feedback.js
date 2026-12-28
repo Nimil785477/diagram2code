@@ -17,14 +17,13 @@ const lessons = {
     return Boolean(SETTINGS.collector) && memory.read("learn", null) === "yes";
   },
 
-  /** A picture was read. */
+  /** A picture was read. Call finish() before the page shows it, or this graph is sent for the last picture. */
   async begin(picture, flow, isExample) {
-    lessons.finish();
     lessons.current = { id: crypto.randomUUID(), picture, read: structuredClone(flow), size: page.picture?.size, isExample, sent: null, isPictureSent: false };
     lessons.invite();
     await lessons.sendPicture();
   },
-  /** Something was made without a picture. */
+  /** Something is made without a picture. Call this before the page shows it. */
   beginText() {
     lessons.finish();
     lessons.current = { id: crypto.randomUUID(), picture: null, read: null, isExample: false, sent: null, isPictureSent: true };

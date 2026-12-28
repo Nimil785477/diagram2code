@@ -79,6 +79,7 @@ function checked(packed) {
 /** Put a kept diagram in both panes. */
 async function openPacked(packed) {
   const { language, code, places } = checked(packed);
+  lessons.beginText(); // it does not belong to the picture that is open now
   forgetPicture();
   tabs.forget();
   page.language = language;

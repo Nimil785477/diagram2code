@@ -4,6 +4,7 @@
 
 ### Fixed
 - `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.
+- Shared diagrams: the last graph that was sent for a picture belonged to the next picture.
 
 ## 0.2.0
 
