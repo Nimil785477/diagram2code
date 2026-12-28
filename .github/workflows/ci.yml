@@ -14,11 +14,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-        python: ["3.11", "3.13"]
+        os: [windows-latest]
+        python: ["3.11", "3.14"]
         include:
+          - os: macos-latest
+            python: "3.14"
           - os: ubuntu-latest
-            python: "3.13"
+            python: "3.14"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

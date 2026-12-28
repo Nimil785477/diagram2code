@@ -3,16 +3,16 @@
 ## The numbers in the README
 
 Measured on 28 December 2026 with the code of commit
-[`e94a1b3`](https://github.com/Nimil785477/diagram2code/commit/e94a1b3), on the computer's processor, with the
+[`77c3e5f`](https://github.com/Nimil785477/diagram2code/commit/77c3e5f), on the computer's processor, with the
 `vision` predictor. It sees only the picture, no boxes and no graph.
 
 | | Drawn on a computer | Made by Mermaid | Drawn by hand |
 | --- | --- | --- | --- |
 | Pictures | 435: editor charts, loops, crossings, fan-outs, research graphs, small screenshots and sketch style, 60 of each, and 15 Mermaid charts | 300 charts from the simulated part of [FlowLearn](https://huggingface.co/datasets/jopan/FlowLearn), drawn at random: 150 with letters and 150 with words as text | 57 full pages from hdBPMN |
 | Split | validation | test | validation, by writers whose pages were not used for training |
-| Step F1 | 99.9% | 96.7% | 89.2% |
-| Arrow F1 | 97.1% | 83.7% | 66.9% |
-| Whole chart right | 73.8% | 42.0% | 1.8%, one page |
+| Step F1 | 99.9% | 98.0% | 89.2% |
+| Arrow F1 | 97.1% | 87.7% | 66.9% |
+| Whole chart right | 73.8% | 48.3% | 1.8%, one page |
 
 How to read them:
 
@@ -26,9 +26,9 @@ How to read them:
 - Many of the computer drawings were made for this project. Charts in a style that is not among them are
   harder. On 100 new charts in the style of teaching material, 90 had every step and arrow right
 - FlowLearn shows how a new style can fail. The charts have pale boxes, random page colours, dotted arrows and
-  arrows in every direction. The version before this one had only 38.8% arrow F1 on the same 300 charts and 4.3%
+  arrows in every direction. The version of 27 December had only 38.8% arrow F1 on the same 300 charts and 4.3%
   whole charts right. Its faults were found on 300 other charts, and these 300 were drawn afterwards and not
-  looked at. FlowLearn may not be used commercially, so no model was trained on it
+  looked at. An early version of 28 December scored 83.7% and 42.0% on them. FlowLearn may not be used commercially, so no model was trained on it
 - The hand-drawn pages are BPMN models from an exercise, which are larger than most flowcharts
 
 The pictures cannot all be shared, because some belong to others. The [`benchmark`](#included-predictors)

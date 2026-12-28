@@ -36,6 +36,13 @@
 - Charts without arrowheads. Lines run from the foot of a step to the top of the next one, and leave a
   diamond at its sides.
 - Drop shadows are taken out before a picture is read.
+- Python 3.14.
+- Python, JavaScript and Mermaid stand beside each other. After a change in one, the others show how many of
+  their lines followed, and those lines are marked when you open them.
+- While a picture is read, both sides show that something is happening, and for how long.
+- After an export, a shared link or a correction, the app asks once for each diagram whether it was right. You
+  can answer in a few words, add a screenshot, or switch the question off.
+- Words on an arrow in a box of their own, as Mermaid 13 draws them, belong to the arrow and are no longer steps.
 - Boxes with only one or two letters, such as A and B, keep them as their name.
 - Charts in the usual look of Mermaid: pale boxes with a pale outline, also on a coloured page, dotted
   arrows that cross, and thick arrows that are no longer taken for bars.
@@ -79,6 +86,9 @@
 - The scripts that build training pictures and fit the bundled models. The package never used them.
 
 ### Fixed
+- Boxes that cover more of a picture than the page around them were taken for the page, so that black boxes
+  came out as white ones.
+- Charts with much text in the boxes lost the direction of their thin arrows.
 - Code for a fork started one of its branches instead of all of them. A join now waits for all
   branches.
 - Boxes in a dark colour were named fork bars, and a little too small, so that the tip of a diamond

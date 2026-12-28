@@ -5,7 +5,7 @@ Open a photo, a scan or a screenshot. Correct the diagram, and the Python, JavaS
 
 [![CI](https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml/badge.svg)](https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/diagram2code?color=2a5da8)](https://pypi.org/project/diagram2code/)
-![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20to%203.13-2a5da8)
+![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20to%203.14-2a5da8)
 [![Licence: PolyForm Shield](https://img.shields.io/badge/licence-PolyForm%20Shield-16233b)](https://github.com/Nimil785477/diagram2code/blob/main/LICENSE)
 
 [Try it in your browser](https://nimil785477.github.io/diagram2code/) · [Install it](#install) · [Examples](https://github.com/Nimil785477/diagram2code/blob/main/examples/README.md) ·
@@ -25,8 +25,8 @@ your pictures are not uploaded.
 
 ## Install
 
-The installed app is faster, works without internet and adds a command line. You need Python 3.11, 3.12
-or 3.13.
+The installed app is faster, works without internet and adds a command line. You need Python 3.11 to
+3.14.
 
 | | Version | What you get |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ databases to forks, notes and swimlanes.
 | Picture | Steps, F1 | Arrows, F1 | Whole chart right |
 | --- | --- | --- | --- |
 | Drawn on a computer, 435 pictures | 99.9% | 97.1% | 73.8% |
-| Made by Mermaid with random links, 300 pictures | 96.7% | 83.7% | 42.0% |
+| Made by Mermaid with random links, 300 pictures | 98.0% | 87.7% | 48.3% |
 | Drawn by hand, 57 full pages | 89.2% | 66.9% | 1.8% |
 
 Read from the picture alone, on pictures that were not used for training. F1 counts both what is missed and
