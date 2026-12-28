@@ -117,6 +117,7 @@ def test_dots_that_cross_stay_on_their_own_curves() -> None:
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
 def test_a_single_letter_is_read_and_kept() -> None:
+    pytest.importorskip("pytesseract")
     picture = np.full((60, 300, 3), 255, np.uint8)
     nodes = []
     for i, letter in enumerate("ABJK"):
