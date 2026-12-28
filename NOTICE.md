@@ -32,6 +32,9 @@ The licence covers the software, not its name or logo. Do not use the name diagr
 anything that is easily confused with them, for another product. Do not suggest that Kazi Samiul Islam
 made or approves of a changed version.
 
+This project has had its name since December 2025. It is not connected to diagram2code.com or to other
+projects with the same name.
+
 ## Earlier versions
 
 Copies that were published under the MIT License, up to version 0.1.8 on PyPI and in the history of

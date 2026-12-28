@@ -7,6 +7,8 @@
 
 <p align="center">
   Open a photo, a scan or a screenshot of a flowchart. Correct the diagram, and the code follows.
+  <br>
+  <sub>Made by Kazi Samiul Islam since December 2025. Not connected to diagram2code.com, another product with the same name.</sub>
 </p>
 
 <p align="center">
