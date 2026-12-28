@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 ### Added
 - `learned` predictor: logistic edge scoring for every ordered node pair.
@@ -40,6 +40,8 @@
 - Python, JavaScript and Mermaid stand beside each other. After a change in one, the others show how many of
   their lines followed, and those lines are marked when you open them.
 - While a picture is read, both sides show that something is happening, and for how long.
+- Feedback and, after your yes, shared diagrams are sent to a private store in Stockholm. You can delete
+  what you sent. See the [privacy page](https://nimil785477.github.io/diagram2code/privacy.html).
 - After an export, a shared link or a correction, the app asks once for each diagram whether it was right. You
   can answer in a few words, add a screenshot, or switch the question off.
 - Words on an arrow in a box of their own, as Mermaid 13 draws them, belong to the arrow and are no longer steps.

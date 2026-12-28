@@ -3,13 +3,10 @@
 ## Installing
 
 **`diagram2code web` is an unknown command.** You have version 0.1.8, which has no web app. Check with
-`pip show diagram2code`, then install the [preview](../README.md#install) in the same Python environment.
+`pip show diagram2code`, then update in the same Python environment: `pip install -U "diagram2code[ocr]"`.
 
 **`pip` finds no matching version.** diagram2code needs Python 3.11 to 3.14. Check with
 `python --version`.
-
-**`git` is not recognised.** The preview is installed from GitHub, which needs [Git](https://git-scm.com).
-Open a new terminal after you install it.
 
 **The command `diagram2code` is not found after installing.** Use `python -m diagram2code web`.
 

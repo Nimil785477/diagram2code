@@ -14,11 +14,13 @@ in the release notes if you like.
 | Version | Security fixes |
 | --- | --- |
 | `main` and the website | Yes |
-| 0.1.8 and older on PyPI | No. Please move to 0.2.0 when it is out |
+| 0.2.0 | Yes |
+| 0.1.8 and older on PyPI | No. Please move to 0.2.0 |
 
 ## What protects you
 
-- The website has no server of its own. Pictures and code are handled inside your browser
+- The website has no server that reads pictures. That happens inside your browser. What you agree to share goes to a
+  private store that can only be written to, and only from the app
 - The installed app answers only to your own computer. Other websites cannot call it or show it inside
   their pages
 - Every page allows only its own files. Scripts written into a page do not run

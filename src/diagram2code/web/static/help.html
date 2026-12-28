@@ -61,9 +61,9 @@
             <p>How well this works today, on pictures that were not used for training:</p>
             <table>
               <tr><th>Picture</th><th>Steps found</th><th>Arrows found</th></tr>
-              <tr><td>Drawn on a computer</td><td>99.9%</td><td>97.1%</td></tr>
-              <tr><td>Made by Mermaid, with arrows in every direction</td><td>98.0%</td><td>87.7%</td></tr>
-              <tr><td>Drawn by hand</td><td>89.2%</td><td>66.9%</td></tr>
+              <tr><td>Drawn on a computer</td><td>99.9%</td><td>97.3%</td></tr>
+              <tr><td>Made by Mermaid, with arrows in every direction</td><td>97.9%</td><td>87.7%</td></tr>
+              <tr><td>Drawn by hand</td><td>90.5%</td><td>67.6%</td></tr>
             </table>
             <p class="quiet">These are F1 scores, which count both what is missed and what is made up. A whole chart can still contain a mistake.</p>
           </section>
@@ -129,8 +129,8 @@ def orders(ctx):</pre>
 
           <section id="install">
             <h2>Install it on your computer</h2>
-            <p>The installed app is faster, works without internet and adds a command line. You need Python 3.11 to 3.14, and Git until version 0.2.0 is released.</p>
-            <pre class="code">pip install "diagram2code[ocr] @ git+https://github.com/Nimil785477/diagram2code.git"
+            <p>The installed app is faster, works without internet and adds a command line. You need Python 3.11 to 3.14.</p>
+            <pre class="code">pip install "diagram2code[ocr]"
 diagram2code web</pre>
             <p>To read words in pictures, also install Tesseract:</p>
             <table>

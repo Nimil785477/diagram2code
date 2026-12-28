@@ -4,20 +4,17 @@ What we work on after version 0.2.0, in this order. There are no dates, because 
 it meets its condition and not before. Your [feedback](https://github.com/Nimil785477/diagram2code/issues/new/choose)
 can change the order.
 
-## Version 0.2.0: the web app
+## Version 0.2.0: the web app (released)
 
 Two panes, three languages, 52 symbols, code that is tested against its diagram, and a website that needs
-no installation. What still has to happen before the release:
-
-- the tests pass on Windows, macOS and Linux
-- the final test pictures, which nobody has looked at, are scored once and the result is published as it is
-- people outside the project have tried it
+no installation. The final test pictures, which nobody had looked at, were scored once and the result is in the
+[benchmarks](docs/BENCHMARKS.md).
 
 ## Version 0.3.0: hand-drawn arrows, and quick corrections
 
 | What | Condition before it ships |
 | --- | --- |
-| Read more arrows on hand-drawn pages. Today F1 is 66.9% | At least 3 points better on pages by writers the models have never seen, with no loss on clean charts |
+| Read more arrows on hand-drawn pages. Today F1 is 67.6% | At least 3 points better on pages by writers the models have never seen, with no loss on clean charts |
 | Point out the arrows that are uncertain, next to the place in the picture, so you check five instead of fifty | The arrows it points out contain more real mistakes than a random choice |
 | Turn, move, add and remove arrows in the diagram itself | One correction changes one arrow, and undo brings it back |
 | TypeScript | The same tests that Python and JavaScript pass today |

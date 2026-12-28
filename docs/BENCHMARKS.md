@@ -2,17 +2,17 @@
 
 ## The numbers in the README
 
-Measured on 28 December 2026 with the code of commit
-[`77c3e5f`](https://github.com/Nimil785477/diagram2code/commit/77c3e5f), on the computer's processor, with the
-`vision` predictor. It sees only the picture, no boxes and no graph.
+Measured on 28 December 2026 with version 0.2.0, on the computer's processor, with the `vision` predictor. It
+sees only the picture, no boxes and no graph. The engine is that of commit
+[`9050fe1`](https://github.com/Nimil785477/diagram2code/commit/9050fe1).
 
 | | Drawn on a computer | Made by Mermaid | Drawn by hand |
 | --- | --- | --- | --- |
-| Pictures | 435: editor charts, loops, crossings, fan-outs, research graphs, small screenshots and sketch style, 60 of each, and 15 Mermaid charts | 300 charts from the simulated part of [FlowLearn](https://huggingface.co/datasets/jopan/FlowLearn), drawn at random: 150 with letters and 150 with words as text | 57 full pages from hdBPMN |
-| Split | validation | test | validation, by writers whose pages were not used for training |
-| Step F1 | 99.9% | 98.0% | 89.2% |
-| Arrow F1 | 97.1% | 87.7% | 66.9% |
-| Whole chart right | 73.8% | 48.3% | 1.8%, one page |
+| Pictures | 435: editor charts, loops, crossings, fan-outs, research graphs, small screenshots and sketch style, 60 of each, and 15 Mermaid charts | 300 charts from the simulated part of [FlowLearn](https://huggingface.co/datasets/jopan/FlowLearn), drawn at random: 150 with letters and 150 with words as text | 44 full pages from hdBPMN |
+| Split | test, scored once | test | test, scored once, by writers whose pages were not used for training |
+| Step F1 | 99.9% | 97.9% | 90.5% |
+| Arrow F1 | 97.3% | 87.7% | 67.6% |
+| Whole chart right | 72.6% | 48.3% | 2.3%, one page |
 
 How to read them:
 
@@ -20,16 +20,31 @@ How to read them:
   diagonal away. An arrow counts if both of its steps and its direction are right
 - The scores are averages over pictures, so a small chart counts as much as a large one
 - Words, symbols and colours are not part of these scores
-- The validation pictures were looked at while the models were improved, so new pictures will score somewhat
-  lower. The final test pictures have not been opened. They are scored once, right before the release, and
-  the result is published here as it is
+- **The test pictures were closed until the version was finished.** The rules were set before: the same kinds of
+  pictures as in development, at most 60 of each, one run, and no change to the engine afterwards
+- During development other pictures were scored again and again: 435 computer drawings with 97.1% arrow F1 and
+  73.8% whole charts right, and 57 hand-drawn pages with 66.9% and 1.8%. The test scores are close to them
 - Many of the computer drawings were made for this project. Charts in a style that is not among them are
   harder. On 100 new charts in the style of teaching material, 90 had every step and arrow right
 - FlowLearn shows how a new style can fail. The charts have pale boxes, random page colours, dotted arrows and
   arrows in every direction. The version of 27 December had only 38.8% arrow F1 on the same 300 charts and 4.3%
-  whole charts right. Its faults were found on 300 other charts, and these 300 were drawn afterwards and not
-  looked at. An early version of 28 December scored 83.7% and 42.0% on them. FlowLearn may not be used commercially, so no model was trained on it
+  whole charts right. Its faults were found on other charts, and only the scores of these 300 were looked at,
+  several times. FlowLearn may not be used commercially, so no model was trained on it
 - The hand-drawn pages are BPMN models from an exercise, which are larger than most flowcharts
+
+By kind, test pictures:
+
+| Kind | Pictures | Arrow F1 | Whole chart right |
+| --- | --- | --- | --- |
+| Research graphs | 60 | 99.9% | 98.3% |
+| Crossings | 60 | 98.7% | 88.3% |
+| Editor charts | 60 | 98.2% | 71.7% |
+| Fan-outs | 60 | 97.4% | 61.7% |
+| Small screenshots | 60 | 97.1% | 68.3% |
+| Loops | 60 | 96.8% | 68.3% |
+| Sketch style | 60 | 94.7% | 56.7% |
+| Hand-drawn flowcharts, never used for training | 60 | 78.5% | 28.3% |
+| Paper photos of business processes | 58 | 60.8% | 1.7% |
 
 The pictures cannot all be shared, because some belong to others. The [`benchmark`](#included-predictors)
 command measures the same scores on any dataset that follows the [contract](datasets/PHASE_3_CONTRACT.md):

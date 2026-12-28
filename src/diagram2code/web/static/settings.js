@@ -2,12 +2,12 @@
 "use strict";
 
 const SETTINGS = {
-  version: "0.2.0.dev0",
+  version: "0.2.0",
   site: "https://nimil785477.github.io/diagram2code/", // where shared links open
   repository: "https://github.com/Nimil785477/diagram2code",
   // Where feedback and shared diagrams are sent. Empty: nothing is sent, and feedback opens a
   // form on GitHub. An address here must also be allowed by connect-src in every page.
-  collector: "",
+  collector: "https://kdpsushfnqkatteltsvl.supabase.co/functions/v1/lesson",
   terms: "2026-12-28", // the version of privacy.html that people agree to
 };
 

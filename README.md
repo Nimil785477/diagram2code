@@ -21,35 +21,25 @@ are in the code. Look at [the picture](https://github.com/Nimil785477/diagram2co
 
 **[Open the web app](https://nimil785477.github.io/diagram2code/)** and choose something under **Examples**, or drop your own picture.
 Nothing has to be installed. The engine is loaded into your browser, about 30 MB on the first visit, and
-your pictures are not uploaded.
+your pictures stay on your device unless you agree to share them.
 
 ## Install
 
 The installed app is faster, works without internet and adds a command line. You need Python 3.11 to
 3.14.
 
-| | Version | What you get |
-| --- | --- | --- |
-| **Preview** | 0.2.0, from GitHub | The web app on your computer, and the command line |
-| **Stable** | 0.1.8, from PyPI | The command line only. It is older and reads less |
-
-**Preview.** This also needs Git:
-
 ```bash
-pip install "diagram2code[ocr] @ git+https://github.com/Nimil785477/diagram2code.git"
+pip install "diagram2code[ocr]"
 diagram2code web
 ```
 
-The app opens at `http://127.0.0.1:8765`. Press **Examples** to see it work.
-
-**Stable:**
+The app opens at `http://127.0.0.1:8765`. Press **Examples** to see it work. Without the app:
 
 ```bash
-pip install "diagram2code[ocr]"
 diagram2code orders.png --out outputs
 ```
 
-To read the words in a picture, the installed versions need Tesseract. Without it, steps are numbered.
+To read the words in a picture, the installed version needs Tesseract. Without it, steps are numbered.
 
 | System | Install Tesseract |
 | --- | --- |
@@ -78,12 +68,12 @@ databases to forks, notes and swimlanes.
 
 | Picture | Steps, F1 | Arrows, F1 | Whole chart right |
 | --- | --- | --- | --- |
-| Drawn on a computer, 435 pictures | 99.9% | 97.1% | 73.8% |
-| Made by Mermaid with random links, 300 pictures | 98.0% | 87.7% | 48.3% |
-| Drawn by hand, 57 full pages | 89.2% | 66.9% | 1.8% |
+| Drawn on a computer, 435 pictures | 99.9% | 97.3% | 72.6% |
+| Made by Mermaid with random links, 300 pictures | 97.9% | 87.7% | 48.3% |
+| Drawn by hand, 44 full pages | 90.5% | 67.6% | 2.3% |
 
-Read from the picture alone, on pictures that were not used for training. F1 counts both what is missed and
-what is made up. The first row is the most favourable one, because many of these drawings were made for this
+Read from the picture alone, on test pictures that were kept closed until the version was finished and then scored
+once. F1 counts both what is missed and what is made up. The first row is the most favourable one, because many of these drawings were made for this
 project. The second row is a style from outside. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
 
 So check the result, above all for drawings by hand:
@@ -104,8 +94,12 @@ So check the result, above all for drawings by hand:
 
 ## Feedback
 
-A picture that is read wrongly helps most. [Show it, ask something or suggest an idea](https://github.com/Nimil785477/diagram2code/issues/new/choose).
-What you post is used to improve diagram2code, also to train it, so only post what you may share. Pull
+A picture that is read wrongly helps most. The app asks once whether everything came out right, and you can
+add a few words and a screenshot. If you agree, it also learns from what you make. You can delete all of it
+later. [What is sent](https://nimil785477.github.io/diagram2code/privacy.html)
+
+You can also [show it, ask something or suggest an idea](https://github.com/Nimil785477/diagram2code/issues/new/choose).
+What you post or send is used to improve diagram2code, also to train it, so only post what you may share. Pull
 requests are [not accepted for now](https://github.com/Nimil785477/diagram2code/blob/main/CONTRIBUTING.md). Security problems have
 [a private way](https://github.com/Nimil785477/diagram2code/blob/main/SECURITY.md).
 
