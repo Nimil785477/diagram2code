@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.
+
 ## 0.2.0
 
 ### Added

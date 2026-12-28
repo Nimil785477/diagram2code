@@ -7,12 +7,13 @@ import json
 import platform
 import shutil
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from diagram2code import __version__ as diagram2code_version
 
@@ -45,17 +46,29 @@ class DefaultDownloader:
     """
 
     timeout_seconds: float = 60.0
+    pauses: tuple[float, ...] = (1.0, 4.0)  # seconds before trying again
 
     def download_to_path(self, url: str, dest: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
 
-        try:
-            with urllib.request.urlopen(url, timeout=self.timeout_seconds) as r:
-                # Stream to disk (Windows-friendly)
-                with dest.open("wb") as f:
-                    shutil.copyfileobj(r, f, length=1024 * 1024)
-        except (OSError, URLError, ValueError) as e:
-            raise ArtifactDownloadError(f"Failed to download: {url}") from e
+        for pause in (*self.pauses, None):
+            try:
+                with urllib.request.urlopen(url, timeout=self.timeout_seconds) as r:
+                    # Stream to disk (Windows-friendly)
+                    with dest.open("wb") as f:
+                        shutil.copyfileobj(r, f, length=1024 * 1024)
+                return
+            except (OSError, URLError, ValueError) as e:
+                if pause is None or not _may_pass(url, e):
+                    raise ArtifactDownloadError(f"Failed to download: {url}") from e
+            time.sleep(pause)
+
+
+def _may_pass(url: str, error: Exception) -> bool:
+    """Whether trying again can help: a busy server or a lost connection, not a wrong address."""
+    if isinstance(error, HTTPError):
+        return error.code >= 500 or error.code in (408, 429)
+    return isinstance(error, OSError) and url.startswith(("http://", "https://"))
 
 
 def fetch_dataset(
