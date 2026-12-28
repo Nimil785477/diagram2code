@@ -32,12 +32,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+      # Not on the Mac: Homebrew has no finished Tesseract for Intel and would build it from source.
+      # The few tests that need it skip themselves there and run on Windows and Linux.
       - name: Install Tesseract
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           case "$RUNNER_OS" in
             Windows) choco install tesseract --no-progress -y ;;
-            macOS) brew install tesseract ;;
             Linux) sudo apt-get update && sudo apt-get install -y tesseract-ocr ;;
           esac
       - run: python -m pip install -e ".[dev,ocr]"
