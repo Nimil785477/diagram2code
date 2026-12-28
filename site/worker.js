@@ -47,8 +47,8 @@ async function startReader() {
     for (let i = 0; i < grey.length; i++) {
       colours[4 * i] = colours[4 * i + 1] = colours[4 * i + 2] = grey[i];
     }
-    reader.setVariable("tessedit_pageseg_mode", String(mode));
     reader.loadImage(new ImageData(colours, width, height));
+    reader.setVariable("tessedit_pageseg_mode", String(mode)); // loading a picture resets it
     try {
       if (!leastSure) return reader.getText().trim();
       const words = reader.getTextBoxes("word");

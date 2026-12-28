@@ -64,6 +64,12 @@ def test_the_website_engine_answers_like_the_installed_one() -> None:
             assert part in text
 
 
+def test_the_way_to_read_is_set_after_the_picture_is_loaded() -> None:
+    """Loading resets it, and short words such as Yes, No, Y and N are then often missed."""
+    text = (SITE / "worker.js").read_text(encoding="utf-8")
+    assert text.index("reader.loadImage(") < text.index('setVariable("tessedit_pageseg_mode"')
+
+
 def test_text_can_be_read_without_the_tesseract_program(monkeypatch) -> None:
     import cv2
     import numpy as np

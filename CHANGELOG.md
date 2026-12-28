@@ -6,6 +6,7 @@
 - History keeps the pictures too, up to 100 versions. It can be saved as a file and opened in another browser.
 
 ### Fixed
+- The website reads text as well as the installed app. It often missed Yes, No, Y and N.
 - A new picture is always shown. Before, the old diagram came back if the code had just been changed or a
   tab was clicked while the picture was read.
 - `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.
