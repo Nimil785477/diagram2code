@@ -79,10 +79,12 @@ databases to forks, notes and swimlanes.
 | Picture | Steps, F1 | Arrows, F1 | Whole chart right |
 | --- | --- | --- | --- |
 | Drawn on a computer, 435 pictures | 99.9% | 97.1% | 73.8% |
-| Drawn by hand, 57 full pages | 89.2% | 66.7% | 1.8% |
+| Made by Mermaid with random links, 300 pictures | 96.7% | 83.7% | 42.0% |
+| Drawn by hand, 57 full pages | 89.2% | 66.9% | 1.8% |
 
-Read from the picture alone, on validation pictures that were not used for training. F1 counts both what
-is missed and what is made up. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
+Read from the picture alone, on pictures that were not used for training. F1 counts both what is missed and
+what is made up. The first row is the most favourable one, because many of these drawings were made for this
+project. The second row is a style from outside. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
 
 So check the result, above all for drawings by hand:
 

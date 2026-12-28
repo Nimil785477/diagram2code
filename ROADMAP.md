@@ -17,7 +17,7 @@ no installation. What still has to happen before the release:
 
 | What | Condition before it ships |
 | --- | --- |
-| Read more arrows on hand-drawn pages. Today F1 is 66.7% | At least 3 points better on pages by writers the models have never seen, with no loss on clean charts |
+| Read more arrows on hand-drawn pages. Today F1 is 66.9% | At least 3 points better on pages by writers the models have never seen, with no loss on clean charts |
 | Point out the arrows that are uncertain, next to the place in the picture, so you check five instead of fifty | The arrows it points out contain more real mistakes than a random choice |
 | Turn, move, add and remove arrows in the diagram itself | One correction changes one arrow, and undo brings it back |
 | TypeScript | The same tests that Python and JavaScript pass today |
