@@ -12,7 +12,7 @@ import numpy as np
 
 from diagram2code.vision.find_bars import solid_shape
 from diagram2code.vision.node_model import views
-from diagram2code.vision.preprocess import fine_ink, is_paper
+from diagram2code.vision.preprocess import fine_ink, is_paper, page_color
 
 SIDE = 32  # px, side of the view the model gets
 MARGIN = 0.12  # part of the box shown around it on each side
@@ -82,7 +82,7 @@ def _by_corners(gray: np.ndarray, box, shape: str) -> str:
     room = 0.12 * min(w, h) + 2
     left, top = int(max(x - room, 0)), int(max(y - room, 0))
     part = gray[top : int(y + h + room) + 1, left : int(x + w + room) + 1]
-    page = int(np.bincount(gray.ravel(), minlength=256).argmax())
+    page = int(page_color(gray)[0])
     drawn = np.abs(part.astype(np.int16) - page) > _VISIBLE
     rows, columns = _straight_sides(drawn), _straight_sides(drawn.T)
     if rows is None or columns is None:

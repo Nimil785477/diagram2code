@@ -6,20 +6,29 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import cv2
 import numpy as np
 
+from diagram2code.predictors.image_evidence import read_line_ends
 from diagram2code.schema import Node
 from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
-from diagram2code.vision.preprocess import flatten_to_bgr, is_paper, to_gray
+from diagram2code.vision.preprocess import (
+    filled_boxes,
+    flatten_to_bgr,
+    is_paper,
+    page_color,
+    to_gray,
+)
 from diagram2code.vision.read_colors import line_colors, read_colors
 from diagram2code.vision.read_context import Context, read_context
 from diagram2code.vision.shape_model import read_shapes
 from diagram2code.vision.trace_arrows import trace_arrows
+from diagram2code.vision.word_boxes import Words, find_word_boxes
 
 from .flow import Flow, from_detection, place, to_name
 from .look import KINDS, NODE_COLORS, SHAPES, check_color, read_node, write_arrow, write_node
@@ -45,7 +54,7 @@ def detect(image: bytes) -> dict[str, Any]:
     nodes = detect_nodes(gray)
     if not nodes:
         raise RequestError("No boxes found. Use a picture where each step has a clear outline.")
-    edges = detect_edges(gray, nodes)
+    nodes, edges, words = _with_words(bgr, gray, nodes)
     context = read_context(gray, {node.id: node.bbox for node in nodes}, edges)
     if context.extra:
         nodes = [node for node in nodes if node.id not in context.extra]
@@ -74,12 +83,20 @@ def detect(image: bytes) -> dict[str, Any]:
     }
     letters = {i for i, look in looks.items() if look["shape"] in ("circle", "offpage", "dot")}
     labels = _labels(bgr, nodes, letters)
+    for word in words:
+        box = next(node.bbox for node in nodes if node.id == word.box)
+        text = _tight_text(bgr, box)
+        if text is not None:
+            labels[word.box] = text
     for i, look in looks.items():  # a dark circle with a letter in it is not a junction
         if look["shape"] == "dot" and re.fullmatch(r"[A-Z0-9]{1,2}", labels.get(i, "")):
             look["shape"] = "circle"
         elif look["shape"] == "dot":
             labels.pop(i, None)
-    routes |= {pair: {"omitted": True} for pair in context.skips}
+    nodes, edges = _join_words(words, nodes, edges, labels, texts, routes, looks)
+    kept = {node.id for node in nodes}
+    skips = [pair for pair in context.skips if set(pair) <= kept]
+    routes |= {pair: {"omitted": True} for pair in skips}
     continued = _continued(looks, edges, labels)
     routes |= {pair: {"continued": True} for pair in continued}
     for node in nodes:
@@ -94,7 +111,7 @@ def detect(image: bytes) -> dict[str, Any]:
     return {
         "flow": from_detection(
             nodes,
-            [*edges, *context.skips, *continued],
+            [*edges, *skips, *continued],
             labels,
             texts,
             looks=looks,
@@ -105,6 +122,152 @@ def detect(image: bytes) -> dict[str, Any]:
         ),
         "size": [int(width), int(height)],
     }
+
+
+def _with_words(
+    bgr: np.ndarray, gray: np.ndarray, nodes: list[Node]
+) -> tuple[list[Node], list[tuple[int, int]], list[Words]]:
+    """
+    The steps, the arrows, and which of the boxes only hold the words of an arrow.
+
+    Filled boxes that were not found as steps are tried as well. They stay if they turn out to be
+    one or the other.
+    """
+    if is_paper(gray):
+        return nodes, detect_edges(gray, nodes), []
+    known = [node.bbox for node in nodes]
+    more: list[Node] = []
+    outlined: set[int] = set()
+    # Without an outline, the words in a box would seem to belong to the arrow that ends there.
+    plain = gray.copy()
+    for box, has_outline in filled_boxes(bgr):
+        if not has_outline:
+            x, y, w, h = box
+            plain[y : y + h, x : x + w] = 255
+            cv2.rectangle(plain, (x, y), (x + w - 1, y + h - 1), 40, 2)
+        if any(_overlap(box, other) for other in known) or not _has_ink(bgr, box):
+            continue
+        node = Node(max(n.id for n in [*nodes, *more]) + 1, box)
+        more.append(node)
+        if has_outline:
+            outlined.add(node.id)
+    everything = [*nodes, *more]
+    records = [{"id": str(n.id), "bbox": list(n.bbox)} for n in everything]
+    joined = {(int(a), int(b)): ends for (a, b), ends in read_line_ends(plain, records).items()}
+    edges = detect_edges(plain, everything)
+    _, colors = read_colors(bgr, [n.bbox for n in everything])
+    page = page_color(bgr)
+    fills = {n.id: _fill_of(look, page) for n, look in zip(everything, colors, strict=True)}
+    marks = {
+        n.id
+        for n, shape in zip(
+            everything, read_shapes(gray, [n.bbox for n in everything]), strict=True
+        )
+        if shape in ("bar", "dot", "parallel", "circle", "sum", "or")
+    }
+    boxes = {n.id: n.bbox for n in everything}
+    words = find_word_boxes(boxes, fills, joined, edges, marks)
+    kept = {n.id for n in nodes} | {w.box for w in words} | outlined
+    if len(kept) < len(everything) or not words and not np.array_equal(plain, gray):
+        everything = [n for n in everything if n.id in kept]
+        edges = detect_edges(gray, everything)
+    return everything, edges, words
+
+
+def _overlap(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def _has_ink(bgr: np.ndarray, box: tuple[int, int, int, int]) -> bool:
+    """True if something is written in the box."""
+    x, y, w, h = box
+    inside = bgr[y + h // 6 : y + h - h // 6, x + w // 12 : x + w - w // 12].reshape(-1, 3)
+    return bool(inside.size) and int(np.ptp(inside, axis=0).max()) > 50
+
+
+def _fill_of(look: dict[str, str], page: np.ndarray) -> np.ndarray:
+    if "fill" not in look:
+        return page
+    return np.array([int(look["fill"][i : i + 2], 16) for i in (5, 3, 1)])
+
+
+def _tight_text(bgr: np.ndarray, box: tuple[int, int, int, int]) -> str | None:
+    """Text on a patch without an outline, which it may fill up to the edge. None otherwise."""
+    x, y, w, h = box
+    patch = bgr[y : y + h, x : x + w]
+    fill = page_color(patch)
+    rim = np.concatenate([patch[0], patch[-1], patch[:, 0], patch[:, -1]]).astype(int)
+    if (np.abs(rim - fill).max(axis=1) < 40).mean() < 0.75:
+        return None
+    room = max(h // 4, 6)
+    wide = cv2.copyMakeBorder(
+        patch, room, room, room, room, cv2.BORDER_CONSTANT, value=[int(v) for v in fill]
+    )
+    node = Node(0, (0, 0, wide.shape[1], wide.shape[0]))
+    return extract_node_labels(wide, [node]).get(0, "")
+
+
+def _join_words(
+    words: list[Words],
+    nodes: list[Node],
+    edges: list[tuple[int, int]],
+    labels: dict[int, str],
+    texts: dict[tuple[int, int], str],
+    routes: dict[tuple[int, int], dict],
+    looks: dict[int, dict],
+) -> tuple[list[Node], list[tuple[int, int]]]:
+    """Make one arrow with words of every box that only holds the words of an arrow."""
+    left = list(words)
+    while left:
+        word = left.pop(0)
+        # Where words follow words, the rest of the arrow goes on from the step before them.
+        left = [
+            replace(
+                other,
+                before=word.before if other.before == word.box else other.before,
+                after=word.after if other.after == word.box else other.after,
+            )
+            for other in left
+        ]
+        box = next(node.bbox for node in nodes if node.id == word.box)
+        middle = [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)]
+        pieces = []
+        for a, b in ((word.before, word.box), (word.box, word.after)):
+            route = routes.pop((a, b), None)
+            back = routes.pop((b, a), None)
+            if route is None and back is not None:
+                route = {**back, "path": back["path"][::-1]}
+            pieces.append(route or {"path": [middle, middle]})
+        first, second = pieces
+        path = [*first["path"][:-1], middle, *second["path"][1:]]
+        kinds = [p["kind"] for p in pieces if "kind" in p]
+        kind = kinds[0] if kinds else None if _is_level(path) else "elbow"
+        route = {**second, **first, "path": path, "at": middle, "kind": kind}
+        if kind is None:
+            route = {**route, "path": [path[0], path[-1]]}
+            del route["kind"]
+        edges = [e for e in edges if word.box not in e]
+        text = labels.pop(word.box, "") or texts.get((word.before, word.box), "")
+        ways = [(word.before, word.after)]
+        for way in [*ways, *([ways[0][::-1]] if word.is_double else [])]:
+            if way not in edges:
+                edges.append(way)
+            routes[way] = route if way == ways[0] else {**route, "path": path[::-1]}
+            if text:
+                texts[way] = text
+    gone = {word.box for word in words}
+    for i in gone:
+        looks.pop(i, None)
+    return [node for node in nodes if node.id not in gone], edges
+
+
+def _is_level(path: list) -> bool:
+    """True if a path is one straight line."""
+    points = np.array(path, float)
+    along = points[-1] - points[0]
+    length = max(float(np.hypot(*along)), 1.0)
+    away = np.abs((points - points[0]) @ np.array([-along[1], along[0]])) / length
+    return float(away.max()) < 0.05 * length + 2
 
 
 def _with_tail(box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:

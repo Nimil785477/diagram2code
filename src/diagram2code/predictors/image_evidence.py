@@ -9,6 +9,7 @@ arrowhead? They use node boxes and pixels only, never reference edges.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ _BOX_MARGIN = 5.0  # px around a box border that belongs to the box, not to the 
 _LINE_HALF_WIDTH = 2  # px tolerance either side of the straight centre line
 _NODE_SIDE = 62.0  # px, short side of a typical node once an image is at reading size
 _LINE_WIDTH = 2.6  # px, and the width of its lines
+_LEAST_WIDTH = 0.7  # px, width of a line below which its arrowhead cannot be made out
 _MAX_ENLARGE = 3.0
 _RULED = 0.98  # inked part of a row of pixels along the side of a box drawn by a program
 
@@ -66,6 +68,36 @@ def _clear_marks(ink: np.ndarray, boxes: list[tuple[float, float, float, float]]
             0.3 if long > short * 2 else 0.6
         ):
             ink[rows, columns] = False
+
+
+def _dark_nodes(gray: np.ndarray, nodes: list[dict[str, Any]]) -> set[str]:
+    """The ids of the nodes with a fill as dark as a line."""
+    height, width = gray.shape
+    dark = set()
+    for node in nodes:
+        x, y, w, h = (int(v) for v in _box(node))
+        inside = gray[max(y, 0) : min(y + h, height), max(x, 0) : min(x + w, width)]
+        if inside.size and np.median(inside) < _DARK:
+            dark.add(str(node["id"]))
+    return dark
+
+
+def _clear_solid(ink: np.ndarray, boxes: list[tuple[float, float, float, float]]) -> None:
+    """The same for filled dark boxes of any shape: only their outline stays, in place."""
+    for x, y, w, h in boxes:
+        top, left = max(int(y) - 1, 0), max(int(x) - 1, 0)
+        part = ink[top : int(y + h) + 2, left : int(x + w) + 2]
+        if not part.size or min(part.shape) < 6 * _RIM_LEFT:
+            continue
+        contours, _ = cv2.findContours(
+            part.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        shape = np.zeros((part.shape[0] + 2, part.shape[1] + 2), np.uint8)
+        cv2.drawContours(shape, contours, -1, 1, cv2.FILLED, offset=(1, 1))
+        depth = cv2.distanceTransform(shape, cv2.DIST_L2, 3)[1:-1, 1:-1]
+        below = (depth > _RIM_LEFT + 1) & (depth <= _RIM_LEFT + 3)
+        if below.any() and part[below].mean() > _SOLID:
+            part[depth > _RIM_LEFT] = False
 
 
 def _box(node: dict[str, Any]) -> tuple[float, float, float, float]:
@@ -156,17 +188,25 @@ def extract_image_features(
     ]
 
 
+_DARK = 128  # brightness below which a fill is as dark as a line
+_RIM_LEFT = 3  # px of a solid dark box that stay as its outline
+_SOLID = 0.8  # part of the space right below the outline that is ink in a filled box
 _STRAIGHT_INK = 0.9  # line ink needed before a pair counts as joined by a straight arrow
 
 
 def image_features_by_pair(
-    ink: np.ndarray, nodes: list[dict[str, Any]], *, by_hand: bool = False, paper: bool = False
+    ink: np.ndarray,
+    nodes: list[dict[str, Any]],
+    *,
+    by_hand: bool = False,
+    paper: bool = False,
+    dark: Collection[str] = (),
 ) -> dict[tuple[str, str], list[float]]:
     """Image features for every ordered pair, in IMAGE_FEATURE_NAMES order.
 
     Straight arrows are read directly. Ink that no straight arrow explains is then traced, so
     a pair joined by a bent connector gets the values an equivalent straight arrow would get.
-    Pairs with nothing drawn between them are all zeros.
+    Pairs with nothing drawn between them are all zeros. `dark` are the ids of filled dark nodes.
     """
     ids = [str(node["id"]) for node in nodes]
     if len(set(ids)) != len(ids):
@@ -179,6 +219,7 @@ def image_features_by_pair(
     ink &= ~page_lines(ink, boxes)
     join_dashed_connectors(ink, boxes)
     _clear_marks(ink, boxes)
+    _clear_solid(ink, [_box(node) for node in nodes if str(node["id"]) in dark])
     fill_hollow_heads(ink, boxes)
     straight = [
         (a, b)
@@ -223,14 +264,50 @@ def read_connectors(
     if not nodes:
         return {}
     paper = is_paper(gray)
+    dark = set() if paper else _dark_nodes(gray, nodes)
+    ink, nodes, by_hand = _at_usual_size(gray, nodes, paper)
+    return image_features_by_pair(ink, nodes, by_hand=by_hand, paper=paper, dark=dark)
+
+
+def read_line_ends(
+    gray: np.ndarray, nodes: list[dict[str, Any]]
+) -> dict[tuple[str, str], tuple[float, float]]:
+    """
+    How much each end of every line between two boxes looks like an arrowhead, from 0 to 1.
+
+    The features above compare the ends of one line. Here a line without any head shows as one.
+    """
+    dark = _dark_nodes(gray, nodes)
+    ink, nodes, by_hand = _at_usual_size(gray, nodes, is_paper(gray))
+    boxes = [_box(node) for node in nodes]
+    ink = ink & ~page_lines(ink, boxes)
+    join_dashed_connectors(ink, boxes)
+    _clear_marks(ink, boxes)
+    _clear_solid(ink, [_box(node) for node in nodes if str(node["id"]) in dark])
+    fill_hollow_heads(ink, boxes)
+    ends: dict[tuple[str, str], tuple[float, float]] = {}
+    lines: dict[int, dict[int, float]] = {}
+    for port in ConnectorTracer(ink, boxes, by_hand=by_hand).ports:
+        line = lines.setdefault(port.component, {})
+        line[port.box] = max(line.get(port.box, 0.0), port.head)
+    for line in lines.values():
+        if len(line) == 2:
+            (a, at_a), (b, at_b) = sorted(line.items())
+            ends[(str(nodes[a]["id"]), str(nodes[b]["id"]))] = (at_a, at_b)
+    return ends
+
+
+def _at_usual_size(
+    gray: np.ndarray, nodes: list[dict[str, Any]], paper: bool
+) -> tuple[np.ndarray, list[dict[str, Any]], bool]:
+    """The strokes and the nodes at the size the models know, and True for a drawing by hand."""
     scale = reading_scale(gray, nodes)
     if scale != 1.0:
         smooth = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=smooth)
         nodes = [{**node, "bbox": [v * scale for v in node["bbox"]]} for node in nodes]
     ink = fine_ink(gray)
-    by_hand = paper or drawn_by_hand(ink, nodes)
-    return image_features_by_pair(ink, nodes, by_hand=by_hand, paper=paper)
+    return ink, nodes, paper or drawn_by_hand(ink, nodes)
 
 
 def drawn_by_hand(ink: np.ndarray, nodes: list[dict[str, Any]]) -> bool:
@@ -256,6 +333,9 @@ def reading_scale(gray: np.ndarray, nodes: list[dict[str, Any]]) -> float:
     thickness = _line_thickness(gray, nodes) * scale
     if thickness > 1.6 * _LINE_WIDTH:  # a thick line would look like one long arrowhead
         scale *= _LINE_WIDTH / thickness
+    elif scale < 1.0 and 0.0 < thickness < _LEAST_WIDTH and not is_paper(gray):
+        # Boxes with a lot of text are large next to their arrows, which must not fade away.
+        scale = min(scale * _LEAST_WIDTH / thickness, 1.0)
     return scale if abs(scale - 1.0) > 0.03 else 1.0
 
 

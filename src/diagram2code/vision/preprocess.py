@@ -9,6 +9,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+Rect = tuple[int, int, int, int]
+
 _ONE_SHADE = 0.7  # part of a drawn image that is background of one shade
 _NO_GRAIN = 0.8  # part of a drawn image where neighbouring pixels are equal
 _LITTLE_GRAIN = 0.65  # the same for a drawing with three shades, saved as JPEG
@@ -22,14 +24,18 @@ _MOSTLY = 0.3  # part of the upper left corner of a shadow that is grey, at most
 _MIN_SHADOWS = 2  # one alone may be anything
 _PEN_SHARE = 0.8  # where to cut between printed lines and pen, 1.0 being half way
 _ONE_COLOUR = 14  # levels by which pixels of one flat colour differ in a JPEG, at most
-_FILLS = 6  # flat colours to look at, apart from the page
+_FILLS = 10  # flat colours to look at, apart from the page
 _FILL_PART = 0.004  # part of the picture that such a colour covers, at least
 _FILL_SIDE = 16  # px, smallest side of a filled shape. Letters are smaller
 _SMALL_FILL = 0.5  # the same, next to that of the others
+_CUT = 9  # px, width of an arrow that cuts such a space in two, at most
+_WORDS_FILL = 0.3  # the same for the space behind the words on an arrow
 _ALL_FLAT = 0.7  # part of a drawing that flat colours cover, and of its page that is even
+_RIM = 3  # px from the edge of a picture, where a thin border around it has ended
+_SMALL_PAGE = 0.05  # part of a picture that its page covers, at least
 _PAGE_PART = 0.2  # part of the picture that the page covers, at least
 _EVEN = 3  # levels by which pixels of an even page differ
-_HINT = 15  # levels between the page and the inside of a box, at least
+_HINT = 13  # levels between the page and the inside of a box, at least
 _FILLED = 0.45  # part of its box that a filled shape covers, at least. A diamond covers half
 _CLEAR_FILL = 45  # levels by which a filled shape is darker than the page, if it is easy to see
 _ANY_OUTLINE = 15  # levels by which an outline is darker than page and fill, if there is one
@@ -64,9 +70,41 @@ def read_image(path: str | Path) -> np.ndarray | None:
     return None if image is None else flatten_to_bgr(image)
 
 
+def page_color(picture: np.ndarray) -> np.ndarray:
+    """
+    The colour of the page, for each channel of a picture in grey or in colour.
+
+    That is what reaches the edge. Large dark boxes can cover more of a small picture than its page
+    does. Where the edge is not of one colour, as in a photo, it is the most frequent colour.
+    """
+    layers = picture.reshape(*picture.shape[:2], -1)
+    rim = min(_RIM, (min(picture.shape[:2]) - 1) // 2)
+    edge = np.concatenate(
+        [layers[k].reshape(-1, layers.shape[2]) for k in (0, rim, -1 - rim, -1)]
+        + [layers[:, k].reshape(-1, layers.shape[2]) for k in (0, rim, -1 - rim, -1)]
+    )
+    everything = layers.reshape(-1, layers.shape[2])[::7]
+    for pixels in (edge, everything):
+        color, share = _common(pixels)
+        covered = (np.abs(everything.astype(np.int16) - color) <= _ONE_COLOUR).all(axis=1).mean()
+        if share > 0.5 and covered > _SMALL_PAGE:
+            return color
+    return color
+
+
+def _common(pixels: np.ndarray) -> tuple[np.ndarray, float]:
+    """The most frequent colour, not mixed with others, and the part of the pixels that have it."""
+    steps = pixels.astype(int) // 12
+    keys = (steps * 64 ** np.arange(steps.shape[1])).sum(axis=1)
+    values, counts = np.unique(keys, return_counts=True)
+    chosen = pixels[keys == values[counts.argmax()]]
+    return np.median(chosen, axis=0).astype(int), len(chosen) / len(pixels)
+
+
 def dark_on_light(gray: np.ndarray) -> np.ndarray:
     """Invert images that have light strokes on a dark background."""
-    return 255 - gray if float(np.median(gray)) < 110 else gray
+    page = float(np.median(gray)) if is_paper(gray) else float(page_color(gray)[0])
+    return 255 - gray if page < 110 else gray
 
 
 def to_gray(bgr: np.ndarray) -> np.ndarray:
@@ -78,15 +116,38 @@ def to_gray(bgr: np.ndarray) -> np.ndarray:
     return _without_shadows(gray, np.ptp(bgr.astype(np.int16), axis=2) <= _NEUTRAL)
 
 
-def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
-    """
-    A chart of flat colours as dark strokes on white, or None if it is easy to read as it is.
-
-    Boxes are often told from the page by their colour alone, with an outline that is hardly
-    darker, as in the usual look of Mermaid. Here the page and the inside of such boxes become
-    white, and their outline black.
-    """
+def filled_boxes(bgr: np.ndarray) -> list[tuple[Rect, bool]]:
+    """(box, True if it has an outline) of every filled shape in a chart of flat colours."""
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    found = _flat_shapes(bgr, gray, _WORDS_FILL)
+    if found is None:
+        return []
+    _, page, _, shapes = found
+    boxes = [(cv2.boundingRect(c), _has_outline(gray, c, page, _ANY_OUTLINE)) for c in shapes]
+    return _whole_patches(boxes)
+
+
+def _whole_patches(boxes: list[tuple[Rect, bool]]) -> list[tuple[Rect, bool]]:
+    """The space behind words is often cut in two by the arrow that shows through it."""
+    whole: list[tuple[Rect, bool]] = []
+    for (x, y, w, h), has_outline in sorted(boxes):
+        for i, ((x1, y1, w1, h1), other) in enumerate(whole):
+            beside = abs(y - y1) < 4 and abs(h - h1) < 6 and 0 <= x - (x1 + w1) < _CUT
+            below = abs(x - x1) < 4 and abs(w - w1) < 6 and 0 <= y - (y1 + h1) < _CUT
+            if not has_outline and not other and (beside or below):
+                left, top = min(x, x1), min(y, y1)
+                size = max(x + w, x1 + w1) - left, max(y + h, y1 + h1) - top
+                whole[i] = ((left, top, *size), False)
+                break
+        else:
+            whole.append(((x, y, w, h), has_outline))
+    return whole
+
+
+def _flat_shapes(
+    bgr: np.ndarray, gray: np.ndarray, smallest: float = _SMALL_FILL
+) -> tuple[np.ndarray, np.ndarray, list[np.ndarray], list[np.ndarray]] | None:
+    """The colour of the page, where it is, filled frames around shapes, and filled shapes."""
     if min(gray.shape) < 2 * _FILL_SIDE:
         return None
     areas = [_of_colour(bgr, colour) for colour in _flat_colours(bgr)]
@@ -109,11 +170,53 @@ def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
         for contour in _filled_shapes(area)
         if np.abs(_colour_inside(bgr, contour) - colour).max() > _HINT
     ]
+    frames = [c for c in shapes if _is_frame(c, shapes)]
+    frames.sort(key=cv2.contourArea, reverse=True)
+    shapes = [c for c in shapes if not any(c is frame for frame in frames)]
     if not shapes:
         return None
-    # Large arrowheads are filled shapes too.
+    # Large arrowheads are filled shapes too, but not rectangles.
     usual = np.percentile([min(cv2.boundingRect(contour)[2:]) for contour in shapes], 75)
-    shapes = [c for c in shapes if min(cv2.boundingRect(c)[2:]) > _SMALL_FILL * usual]
+    shapes = [
+        c
+        for c in shapes
+        if min(cv2.boundingRect(c)[2:]) > (_WORDS_FILL if _is_full(c) else smallest) * usual
+    ]
+    return colour, page, frames, shapes
+
+
+def _is_full(contour: np.ndarray) -> bool:
+    """True for a rectangle, also with round corners."""
+    _, _, w, h = cv2.boundingRect(contour)
+    return cv2.contourArea(contour) > 0.8 * w * h
+
+
+def _is_frame(contour: np.ndarray, others: list[np.ndarray]) -> bool:
+    """True if a filled shape has others in it that are too large for letters."""
+    x, y, w, h = cv2.boundingRect(contour)
+    for other in others:
+        x1, y1, w1, h1 = cv2.boundingRect(other)
+        is_inside = x < x1 and y < y1 and x1 + w1 < x + w and y1 + h1 < y + h
+        if is_inside and min(w1, h1) > 1.5 * _FILL_SIDE and w1 * h1 > 0.02 * w * h:
+            # The same box again, seen with and without the soft rim of its outline.
+            if w1 < 0.8 * w or h1 < 0.8 * h:
+                return True
+    return False
+
+
+def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
+    """
+    A chart of flat colours as dark strokes on white, or None if it is easy to read as it is.
+
+    Boxes are often told from the page by their colour alone, with an outline that is hardly
+    darker, as in the usual look of Mermaid. Here the page and the inside of such boxes become
+    white, and their outline black.
+    """
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    found = _flat_shapes(bgr, gray)
+    if found is None:
+        return None
+    colour, page, frames, shapes = found
     # The space behind words has none, also where it is as strong in colour as the boxes.
     outlined = [c for c in shapes if _has_outline(gray, c, page, _ANY_OUTLINE)]
     if 3 * len(outlined) >= len(shapes):
@@ -130,7 +233,7 @@ def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
     # In colour, since a grey line on a dark blue page is as bright as the page.
     base = np.full(bgr.shape, colour, np.int16)
     rim = np.zeros(gray.shape, np.uint8)
-    for contour in shapes:
+    for contour in [*frames, *shapes]:
         fill = _colour_inside(bgr, contour)
         cv2.drawContours(base, [contour], -1, fill.tolist(), cv2.FILLED)
         cv2.drawContours(rim, [contour], -1, 1, 5)
@@ -143,7 +246,8 @@ def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
     clean = 255 - np.clip(marks * (215.0 / strong), 0, 255).astype(np.uint8)
     # The soft rim between fill and page goes, and one even line takes its place.
     sides = [min(cv2.boundingRect(contour)[2:]) for contour in shapes]
-    cv2.drawContours(clean, shapes, -1, 40, max(1, round(float(np.median(sides)) / 40)))
+    thick = min(max(1, round(float(np.percentile(sides, 25)) / 40)), 4)
+    cv2.drawContours(clean, [*frames, *shapes], -1, 40, thick)
     return clean
 
 

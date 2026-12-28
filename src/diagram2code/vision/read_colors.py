@@ -12,7 +12,7 @@ from collections import Counter
 import cv2
 import numpy as np
 
-from diagram2code.vision.preprocess import is_paper
+from diagram2code.vision.preprocess import is_paper, page_color
 
 Box = tuple[int, int, int, int]
 Look = dict[str, str]  # any of fill, stroke, text
@@ -31,7 +31,7 @@ def read_colors(bgr: np.ndarray, boxes: list[Box]) -> tuple[Look, list[Look]]:
     paper = is_paper(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
     if paper:
         bgr = _evenly_lit(bgr)
-    page = np.array([255, 255, 255]) if paper else _common(bgr.reshape(-1, 3)[::7])
+    page = np.array([255, 255, 255]) if paper else page_color(bgr)
     found = [_box_colors(bgr, box, page, _FILL_ON_PAPER if paper else _FILL) for box in boxes]
     found = _tidy(found, _ALIKE_ON_PAPER if paper else _ALIKE)
     is_dark = page.max() < 110
@@ -50,7 +50,7 @@ def line_colors(bgr: np.ndarray, lines: list[np.ndarray]) -> list[str | None]:
     paper = is_paper(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
     if paper:
         bgr = _evenly_lit(bgr)
-    page = _common(bgr.reshape(-1, 3)[::7])
+    page = page_color(bgr)
     found = [{"line": c} if c is not None else {} for c in (_one(bgr, p, page) for p in lines)]
     colors = [item.get("line") for item in _tidy(found, _ALIKE_ON_PAPER if paper else _ALIKE)]
     return [

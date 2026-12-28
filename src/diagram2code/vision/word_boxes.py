@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Kazi Samiul Islam. PolyForm Shield License 1.0.0, see LICENSE.
+"""Tell the small boxes around words on an arrow from steps.
+
+Mermaid and other programs put the words of an arrow on a patch of another colour, in newer
+versions with an outline. It looks like a step that the arrow passes through, but the
+arrow has no head there.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+Box = tuple[float, float, float, float]
+Edge = tuple[int, int]
+
+_SAME_FILL = 12  # levels by which two boxes of one fill colour differ, at most
+_USUAL = 0.34  # part of the real steps that have a fill, from which it is one that steps have
+_WITH_HEADS = 0.3  # part of the lines with an arrowhead in a chart that has them, at least
+_BOTH = 0.85  # the same for a second head, at the other end of the arrow
+_NEXT = 0.8  # the same next to a clear one at the other end of that piece of line
+_HALF = 0.5  # and how clear the second head of one arrow is, next to the first
+_LOW = 0.75  # height of the words on an arrow with two heads, next to a step, at most
+_HEAD = 0.35  # how clear an arrowhead is, at least, next to the clearest one
+
+
+@dataclass(frozen=True)
+class Words:
+    """A box with the words of an arrow, the arrows that go on through it, and its two pieces."""
+
+    box: int
+    before: int
+    after: int
+    is_double: bool = False  # heads at both ends
+
+
+def find_word_boxes(
+    boxes: dict[int, Box],
+    fills: dict[int, np.ndarray],
+    joined: dict[Edge, tuple[float, float]],
+    edges: list[Edge],
+    marks: set[int],
+) -> list[Words]:
+    """
+    Boxes that hold the words of an arrow.
+
+    `joined` tells for each pair (a, b) that a line joins how clear the arrowhead is at a and at b.
+    `marks` are symbols without words, which are never one.
+    """
+    around: dict[int, dict[int, tuple[float, float]]] = {i: {} for i in boxes}
+    for (a, b), (at_a, at_b) in joined.items():
+        around[a][b] = (at_a, at_b)
+        around[b][a] = (at_b, at_a)
+    heads = [max(ends) for ends in joined.values()]
+    if not heads or np.mean([head >= _HEAD for head in heads]) < _WITH_HEADS:
+        return []  # a chart without arrowheads says nothing about this
+    neighbours: dict[int, set[int]] = {i: set() for i in boxes}
+    for a, b in edges:
+        neighbours[a].add(b)
+        neighbours[b].add(a)
+
+    height = float(np.median([box[3] for box in boxes.values()]))
+
+    def passes(i: int) -> bool:
+        # Right before a step, the head of the arrow at that step nearly touches the words.
+        ends = around[i].values()
+        if len(ends) != 2 or not neighbours[i] <= set(around[i]):
+            return False  # another line, which has more than two ends, arrives here too
+        second, first = sorted(there for _, there in ends)
+        if second >= max(_HEAD, _HALF * first) and boxes[i][3] > _LOW * height:
+            return False  # a first step, with an arrow to each of two others
+        return all(here < max(_HEAD, _NEXT * there) for here, there in ends)
+
+    maybe = {i for i in boxes if i not in marks and passes(i)}
+    steps = [i for i in boxes if i not in maybe and i not in marks]
+    if not maybe or not steps:
+        return []
+
+    def share(i: int) -> float:
+        """How many of the real steps look like this box."""
+        same = [np.abs(fills[k] - fills[i]).max() <= _SAME_FILL for k in steps]
+        return sum(same) / len(same)
+
+    # Others in the colour of certain ones are the same, although a curve may look like a head.
+    sure = [fills[i] for i in maybe if share(i) < _USUAL]
+    maybe |= {
+        i
+        for i in steps
+        if len(around[i]) == 2 and any(np.abs(fills[i] - f).max() <= _SAME_FILL for f in sure)
+    }
+
+    found = []
+    for i in sorted(maybe):
+        (a, (_, at_a)), (b, (_, at_b)) = around[i].items()
+        if share(i) >= _USUAL or a in maybe and b in maybe and share(a) < _USUAL > share(b):
+            continue
+        if max(at_a, at_b) < _HEAD:  # no head at all: as the arrows were read
+            is_forward = (a, i) in edges or (i, b) in edges
+            found.append(Words(i, a, b) if is_forward else Words(i, b, a))
+        elif at_b >= at_a:
+            found.append(Words(i, a, b, at_a >= _BOTH))
+        else:
+            found.append(Words(i, b, a, at_b >= _BOTH))
+    return found

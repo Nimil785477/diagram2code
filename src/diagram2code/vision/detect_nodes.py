@@ -21,7 +21,7 @@ from diagram2code.schema import Node
 from diagram2code.vision.detect_shapes import detect_rectangles
 from diagram2code.vision.find_bars import find_bars, is_disc
 from diagram2code.vision.node_model import likely_nodes, node_scores
-from diagram2code.vision.preprocess import binarize, fine_ink, is_paper, on_blank_paper
+from diagram2code.vision.preprocess import binarize, fine_ink, is_paper, on_blank_paper, page_color
 
 Box = tuple[float, float, float, float]
 
@@ -78,7 +78,7 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
 
 def _whole_fills(gray: np.ndarray, boxes: list[Box]) -> list[Box]:
     """Boxes of filled shapes, grown to all of the shape. Tips of diamonds are often left out."""
-    page = int(np.bincount(gray.ravel(), minlength=256).argmax())
+    page = int(page_color(gray)[0])
     drawn = cv2.absdiff(gray, np.full_like(gray, page)) > _COLOURED
     grown = []
     for x, y, w, h in boxes:
