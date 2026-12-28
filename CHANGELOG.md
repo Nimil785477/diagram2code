@@ -58,6 +58,7 @@
 - [Roadmap](ROADMAP.md), [security policy](SECURITY.md), [troubleshooting](docs/TROUBLESHOOTING.md) and an
   [index of the documentation](docs/README.md).
 - Tests on Windows and macOS in CI.
+- A logo, in the app and on the website.
 
 ### Security
 - Every page of the app has a content security policy, and other pages can no longer show the app inside

@@ -26,11 +26,11 @@ Kazi Samiul Islam claims no rights in your pictures, or in the code, charts and 
 diagram2code makes from them. You may use and sell those as you like, also the parts of generated
 files that come from diagram2code's own templates.
 
-## Name
+## Name and logo
 
-The licence covers the software, not its name. Do not use the name diagram2code, or a name that is
-easily confused with it, for another product. Do not suggest that Kazi Samiul Islam made or approves
-of a changed version.
+The licence covers the software, not its name or logo. Do not use the name diagram2code, its logo, or
+anything that is easily confused with them, for another product. Do not suggest that Kazi Samiul Islam
+made or approves of a changed version.
 
 ## Earlier versions
 

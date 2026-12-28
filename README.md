@@ -1,15 +1,29 @@
-# diagram2code
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/banner-dark.png">
+    <img src="https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/banner-light.png" alt="diagram2code: pictures of flowcharts into code, and code into flowcharts" width="100%">
+  </picture>
+</h1>
 
-**Turn a picture of a flowchart into code, and code back into a flowchart.**
-Open a photo, a scan or a screenshot. Correct the diagram, and the Python, JavaScript or Mermaid code follows.
+<p align="center">
+  Open a photo, a scan or a screenshot of a flowchart. Correct the diagram, and the code follows.
+</p>
 
-[![CI](https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml/badge.svg)](https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/diagram2code?color=2a5da8)](https://pypi.org/project/diagram2code/)
-![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20to%203.14-2a5da8)
-[![Licence: PolyForm Shield](https://img.shields.io/badge/licence-PolyForm%20Shield-16233b)](https://github.com/Nimil785477/diagram2code/blob/main/LICENSE)
+<p align="center">
+  <a href="https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml"><img src="https://github.com/Nimil785477/diagram2code/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/diagram2code/"><img src="https://img.shields.io/pypi/v/diagram2code?color=2a5da8" alt="Version on PyPI"></a>
+  <img src="https://img.shields.io/badge/python-3.11%20to%203.14-2a5da8" alt="Python 3.11 to 3.14">
+  <a href="https://github.com/Nimil785477/diagram2code/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm%20Shield-16233b" alt="Licence: PolyForm Shield"></a>
+</p>
 
-[Try it in your browser](https://nimil785477.github.io/diagram2code/) · [Install it](#install) · [Examples](https://github.com/Nimil785477/diagram2code/blob/main/examples/README.md) ·
-[Accuracy](#accuracy) · [Help](https://nimil785477.github.io/diagram2code/help.html) · [What comes next](https://github.com/Nimil785477/diagram2code/blob/main/ROADMAP.md)
+<p align="center">
+  <a href="https://nimil785477.github.io/diagram2code/"><b>Try it in your browser</b></a> ·
+  <a href="#install">Install it</a> ·
+  <a href="https://github.com/Nimil785477/diagram2code/blob/main/examples/README.md">Examples</a> ·
+  <a href="#accuracy">Accuracy</a> ·
+  <a href="https://nimil785477.github.io/diagram2code/help.html">Help</a> ·
+  <a href="https://github.com/Nimil785477/diagram2code/blob/main/ROADMAP.md">What comes next</a>
+</p>
 
 ![An order flowchart as a picture, and beside it the app with the same diagram and its Python code](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/overview.png)
 
@@ -64,6 +78,11 @@ Does something not work? See [troubleshooting](https://github.com/Nimil785477/di
 [52 flowchart symbols and conventions](https://nimil785477.github.io/diagram2code/guide.html) are read, kept and drawn, from decisions and
 databases to forks, notes and swimlanes.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/tested-dark.png">
+  <img src="https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/tested-light.png" alt="The chart and the program both go through New order, Read basket, In stock? Yes, Send parcel" width="100%">
+</picture>
+
 ## Accuracy
 
 | Picture | Steps, F1 | Arrows, F1 | Whole chart right |
@@ -72,9 +91,10 @@ databases to forks, notes and swimlanes.
 | Made by Mermaid with random links, 300 pictures | 97.9% | 87.7% | 48.3% |
 | Drawn by hand, 44 full pages | 90.5% | 67.6% | 2.3% |
 
-Read from the picture alone, on test pictures that were kept closed until the version was finished and then scored
-once. F1 counts both what is missed and what is made up. The first row is the most favourable one, because many of these drawings were made for this
-project. The second row is a style from outside. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
+Read from the picture alone, on test pictures that were kept closed until the version was finished and then
+scored once. F1 counts both what is missed and what is made up. Arrows at a made-up step lower the first
+column, not the second. The first row is the most favourable one, because many of these drawings were made
+for this project. The second row is a style from outside. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
 
 So check the result, above all for drawings by hand:
 
@@ -112,5 +132,5 @@ build a competing product with it, and you may not remove the author's name. The
 make with it are yours.
 
 This is a summary of the [PolyForm Shield License 1.0.0](https://github.com/Nimil785477/diagram2code/blob/main/LICENSE). The
-[notices](https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md) cover the name, earlier versions and work by others. For any other use,
+[notices](https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md) cover the name and logo, earlier versions and work by others. For any other use,
 ask in an [issue](https://github.com/Nimil785477/diagram2code/issues).

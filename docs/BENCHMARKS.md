@@ -18,6 +18,9 @@ How to read them:
 
 - A step counts if the middle of its box is close to the middle of the true one, at most 0.35 times its
   diagonal away. An arrow counts if both of its steps and its direction are right
+- An arrow that starts or ends at a made-up step is left out of arrow F1. The made-up step already lowers step
+  F1, and the chart is not counted as whole. With those arrows counted as wrong too, the hand-drawn pages used
+  during development would score 64.2% instead of 66.9%, and the computer drawings 97.0% instead of 97.1%
 - The scores are averages over pictures, so a small chart counts as much as a large one
 - Words, symbols and colours are not part of these scores
 - **The test pictures were closed until the version was finished.** The rules were set before: the same kinds of
