@@ -80,7 +80,8 @@ function checked(packed) {
 async function openPacked(packed) {
   const { language, code, places } = checked(packed);
   forgetPicture();
-  page.language = $("language").value = language;
+  tabs.forget();
+  page.language = language;
   page.flow = null;
   setCode(code);
   clearTimeout(waiting);
@@ -128,6 +129,7 @@ $("copy-link").addEventListener("click", async () => {
   await navigator.clipboard.writeText($("link").value);
   $("link-note").textContent = "Link copied.";
 });
+$("share-box").addEventListener("close", () => lessons.ask("You are sharing this diagram."));
 
 // -- Earlier versions ------------------------------------------------------------------------
 
@@ -149,7 +151,6 @@ function keepVersion() {
 
 function listVersions() {
   const versions = memory.read("versions", []);
-  const names = { python: "Python", javascript: "JavaScript", mermaid: "Mermaid" };
   $("versions").replaceChildren(
     ...versions.map((version) => {
       const row = document.createElement("button");
@@ -159,7 +160,7 @@ function listVersions() {
       title.textContent = version.title || "Diagram";
       const about = document.createElement("span");
       const when = new Date(version.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-      about.textContent = `${when}, ${count(version.count, "step")}, ${names[version.language]}`;
+      about.textContent = `${when}, ${count(version.count, "step")}, ${LANGUAGES[version.language]}`;
       row.append(title, about);
       row.addEventListener("click", () => {
         $("history-box").close();
@@ -278,6 +279,7 @@ $("export-menu").addEventListener("click", async (event) => {
   $("export-menu").hidePopover();
   try {
     await EXPORTS[name]();
+    lessons.ask("You are taking this diagram with you.");
   } catch {
     say("diagram-note", "This browser does not allow that here. Try a download instead.", true);
   }

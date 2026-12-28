@@ -26,6 +26,7 @@ const engine = {
       }
       if (data.loaded !== undefined) {
         engine.ready = data.loaded === 1;
+        engine.loaded = data.loaded;
         engine.listeners.forEach((tell) => tell(data.loaded));
         return;
       }

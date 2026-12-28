@@ -24,14 +24,6 @@
         <input id="file" type="file" accept="image/*" hidden />
       </div>
       <div class="bar-group bar-end">
-        <label class="field"
-          >Language
-          <select id="language">
-            <option value="python">Python</option>
-            <option value="javascript">JavaScript</option>
-            <option value="mermaid">Mermaid</option>
-          </select></label
-        >
         <button id="check" class="button" type="button" disabled>Test code</button>
         <button id="copy" class="button" type="button" disabled>Copy code</button>
         <button id="share" class="button" type="button" disabled>Share</button>
@@ -46,6 +38,9 @@
           <p>Paste a screenshot or a Mermaid chart, open a file, or start typing code on the right.</p>
         </div>
         <svg id="canvas" class="canvas" role="group" aria-label="Live diagram" hidden></svg>
+        <div id="reading" class="reading" aria-hidden="true" hidden>
+          <div class="reading-frame"><img id="reading-picture" alt="" /><span class="sweep"></span></div>
+        </div>
         <div class="tools" role="toolbar" aria-label="View">
           <button id="zoom-out" class="tool" type="button" aria-label="Zoom out" title="Zoom out">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
@@ -98,6 +93,10 @@
       ></div>
 
       <section class="pane code" aria-label="Code">
+        <div class="tabs">
+          <div id="languages" class="tab-list" role="tablist" aria-label="Language"></div>
+          <p id="sync" class="sync" role="status"></p>
+        </div>
         <div class="editor">
           <div id="gutter" class="gutter" aria-hidden="true"></div>
           <div class="sheet">
@@ -113,6 +112,9 @@
               wrap="off"
               placeholder="Your code appears here."
             ></textarea>
+          </div>
+          <div id="writing" class="writing" aria-hidden="true" hidden>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
         </div>
         <p id="code-note" class="note" role="status"></p>
@@ -181,6 +183,19 @@
       </form>
     </dialog>
 
+    <dialog id="ask-box" class="box" aria-labelledby="ask-title">
+      <h2 id="ask-title">Did everything come out right?</h2>
+      <p id="ask-about"></p>
+      <div class="box-end">
+        <button id="ask-right" class="button button-main" type="button">Yes, it is right</button>
+        <button id="ask-wrong" class="button" type="button">No, something is wrong</button>
+      </div>
+      <p class="box-foot">
+        <button id="ask-later" class="link" type="button">Skip</button>
+        <button id="ask-never" class="link" type="button">Do not ask again</button>
+      </p>
+    </dialog>
+
     <dialog id="feedback-box" class="box" aria-labelledby="feedback-title">
       <h2 id="feedback-title">Give feedback</h2>
       <form id="feedback-form">
@@ -197,6 +212,16 @@
           >Your words
           <textarea name="words" rows="5" maxlength="2000" required></textarea>
         </label>
+        <div class="stack">
+          <span>Screenshot, if it shows what went wrong</span>
+          <div id="shot" class="shot">
+            <button id="shot-add" class="button" type="button">Choose a file</button>
+            <span id="shot-hint" class="small">or paste it here with Ctrl+V</span>
+            <img id="shot-view" alt="Your screenshot" hidden />
+            <button id="shot-remove" class="link" type="button" hidden>Remove it</button>
+            <input id="shot-file" type="file" accept="image/*" hidden />
+          </div>
+        </div>
         <label id="with-diagram-field" class="field"><input name="diagram" type="checkbox" checked /> Add the diagram that is open</label>
         <p id="feedback-where" class="small"></p>
         <div id="choice" class="choice" hidden>
@@ -215,6 +240,8 @@
     <script src="engine.js"></script>
     <script src="shapes.js"></script>
     <script src="app.js"></script>
+    <script src="sync.js"></script>
+    <script src="wait.js"></script>
     <script src="view.js"></script>
     <script src="share.js"></script>
     <script src="examples.js"></script>

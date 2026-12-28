@@ -8,7 +8,7 @@ const SETTINGS = {
   // Where feedback and shared diagrams are sent. Empty: nothing is sent, and feedback opens a
   // form on GitHub. An address here must also be allowed by connect-src in every page.
   collector: "",
-  terms: "2026-12-27", // the version of privacy.html that people agree to
+  terms: "2026-12-28", // the version of privacy.html that people agree to
 };
 
 /** What this browser remembers for the app. Nothing here is sent anywhere. */

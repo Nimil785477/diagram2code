@@ -10,7 +10,7 @@ if (!engine.ready) {
   const tell = (loaded) => {
     const isOurs = /^(Getting|Ready)/.test($("diagram-note").textContent) || !$("diagram-note").textContent;
     if (loaded === 1) engine.listeners.delete(tell);
-    if (!isOurs) return;
+    if (!isOurs || !$("reading").hidden) return;
     say("diagram-note", loaded === 1 ? "Ready. Pictures are read in this browser." : `Getting ready, ${Math.round(100 * loaded)}%. This is quick on your next visit.`);
   };
   engine.listeners.add(tell);

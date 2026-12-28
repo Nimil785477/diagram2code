@@ -80,6 +80,10 @@
               <tr><td>Add a step</td><td>Write another function, or another line in Mermaid</td></tr>
               <tr><td>Look closer</td><td>Turn the mouse wheel, drag to move, and press Fit to see all of it again</td></tr>
             </table>
+            <p>
+              Python, JavaScript and Mermaid are written from the same diagram. When you change one, the others follow, and their tabs
+              say how many lines are new. Open the tab to see those lines marked. While a line is not right yet, the others wait.
+            </p>
             <p>Mermaid is the quickest language for correcting arrows, because every arrow is one short line. Undo works with Ctrl+Z in the code.</p>
           </section>
 
@@ -115,13 +119,17 @@ def orders(ctx):</pre>
             <ul>
               <li><strong>Share</strong> makes a link that contains the diagram and its code. Nothing is uploaded, but everyone who has the link can read it.</li>
               <li><strong>Export</strong> saves the code, a PNG or an SVG, copies the diagram for Markdown, or opens it in Mermaid Live Editor.</li>
+              <li>
+                Afterwards the app asks once for each diagram <strong>whether everything came out right</strong>. If not, write what went wrong and add a
+                screenshot. <strong>Do not ask again</strong> switches the question off.
+              </li>
               <li><strong>History</strong> keeps your last 30 versions in this browser. Clearing the browser's data deletes them.</li>
             </ul>
           </section>
 
           <section id="install">
             <h2>Install it on your computer</h2>
-            <p>The installed app is faster, works without internet and adds a command line. You need Python 3.11, 3.12 or 3.13, and Git until version 0.2.0 is released.</p>
+            <p>The installed app is faster, works without internet and adds a command line. You need Python 3.11 to 3.14, and Git until version 0.2.0 is released.</p>
             <pre class="code">pip install "diagram2code[ocr] @ git+https://github.com/Nimil785477/diagram2code.git"
 diagram2code web</pre>
             <p>To read words in pictures, also install Tesseract:</p>

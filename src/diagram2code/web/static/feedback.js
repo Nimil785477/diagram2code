@@ -47,6 +47,30 @@ const lessons = {
     send({ part: "result", id: current.id, flow: page.flow, language: page.language, code }, true);
   },
 
+  // -- Did it come out right? --
+  waiting: 0,
+
+  /** Ask whether the diagram is right: once for each diagram, and never while something is open. */
+  ask(about) {
+    clearTimeout(lessons.waiting);
+    if (!page.flow || page.problemLine || memory.read("ask", null) === "never") return;
+    if (!lessons.current) lessons.beginText();
+    if (lessons.current.isAsked || document.querySelector("dialog[open]")) return;
+    lessons.current.isAsked = true;
+    $("ask-about").textContent = `${about} If diagram2code made a mistake, tell us in a few words or with a screenshot. That is how it gets better.`;
+    $("ask-box").showModal();
+  },
+  /** The person changes the code of a picture that was read. Ask when the changes are done. */
+  edited() {
+    clearTimeout(lessons.waiting);
+    const { current } = lessons;
+    if (!current?.read || current.isAsked) return;
+    lessons.waiting = setTimeout(() => {
+      const isCorrected = page.flow && !page.problemLine && meaningOf(page.flow) !== meaningOf(current.read);
+      if (isCorrected) lessons.ask("You changed what was read from the picture.");
+    }, QUIET);
+  },
+
   /** Ask once whether diagram2code may learn from what is made here. */
   invite() {
     $("invite").hidden = !SETTINGS.collector || memory.read("learn", null) !== null;
@@ -58,6 +82,15 @@ const lessons = {
     showChoice();
   },
 };
+
+const QUIET = 12_000; // ms without a change before a correction counts as done
+
+/** What a diagram says, without how it looks. */
+const meaningOf = (flow) =>
+  JSON.stringify([
+    flow.nodes.map((n) => n.label).sort(),
+    flow.edges.map((e) => [flow.nodes.find((n) => n.id === e.from)?.label, flow.nodes.find((n) => n.id === e.to)?.label, e.label || ""]).sort(),
+  ]);
 
 /** The picture at a size that is enough to learn from. Only its pixels are kept, not where or when it was taken. */
 async function smaller(picture) {
@@ -98,6 +131,68 @@ document.addEventListener("visibilitychange", () => {
 $("invite-yes").addEventListener("click", () => lessons.choose("yes"));
 $("invite-no").addEventListener("click", () => lessons.choose("no"));
 
+$("ask-right").addEventListener("click", () => {
+  $("ask-box").close();
+  const { current } = lessons;
+  if (lessons.isOn && current && !current.isExample) send({ part: "verdict", id: current.id, right: true });
+  say("diagram-note", "Good to know. Thank you.");
+});
+$("ask-wrong").addEventListener("click", () => {
+  $("ask-box").close();
+  openFeedback("reading", "What went wrong?");
+});
+$("ask-later").addEventListener("click", () => $("ask-box").close());
+$("ask-never").addEventListener("click", () => {
+  memory.write("ask", "never");
+  $("ask-box").close();
+  say("diagram-note", "You will not be asked again. Give feedback is always at the bottom of the page.");
+});
+
+// -- A screenshot with the feedback ----------------------------------------------------------
+
+const shot = {
+  png: null,
+
+  async take(file) {
+    if (!file) return;
+    try {
+      shot.png = await toPng(file);
+    } catch (error) {
+      $("feedback-note").textContent = error.message;
+      return;
+    }
+    shot.draw();
+  },
+  drop() {
+    shot.png = null;
+    shot.draw();
+  },
+  draw() {
+    const view = $("shot-view");
+    if (view.src) URL.revokeObjectURL(view.src);
+    if (shot.png) view.src = URL.createObjectURL(shot.png);
+    else view.removeAttribute("src");
+    view.hidden = $("shot-remove").hidden = !shot.png;
+    $("shot-add").hidden = $("shot-hint").hidden = Boolean(shot.png);
+  },
+};
+$("shot-add").addEventListener("click", () => $("shot-file").click());
+$("shot-file").addEventListener("change", () => {
+  shot.take($("shot-file").files[0]);
+  $("shot-file").value = "";
+});
+$("shot-remove").addEventListener("click", shot.drop);
+$("feedback-box").addEventListener("paste", (event) => {
+  const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
+  if (!file) return;
+  event.preventDefault();
+  shot.take(file);
+});
+$("feedback-box").addEventListener("drop", (event) => {
+  event.preventDefault();
+  shot.take([...event.dataTransfer.files].find((f) => f.type.startsWith("image/")));
+});
+
 // -- The feedback form -----------------------------------------------------------------------
 
 /** What the choice about learning is, and what can be taken back. */
@@ -123,11 +218,12 @@ $("forget-sent").addEventListener("click", async () => {
   }
 });
 
-function openFeedback(topic) {
+function openFeedback(topic, title = "Give feedback") {
+  $("feedback-title").textContent = title;
   if (topic) $("feedback-form").elements.topic.value = topic;
   $("with-diagram-field").hidden = !page.flow;
   $("feedback-where").textContent = SETTINGS.collector
-    ? "Your words, and the diagram if you add it, go to Kazi Samiul Islam. They are used to improve diagram2code, also to train it."
+    ? "Your words, the screenshot, and the diagram if you add it, go to Kazi Samiul Islam. They are used to improve diagram2code, also to train it."
     : "This opens a form on GitHub, where you need an account. Everyone can read it there. What you post is used to improve diagram2code, also to train it.";
   $("feedback-send").textContent = SETTINGS.collector ? "Send feedback" : "Continue on GitHub";
   $("feedback-note").textContent = "";
@@ -152,12 +248,16 @@ $("feedback-form").addEventListener("submit", async (event) => {
   const { topic, words, diagram } = event.target.elements;
   const isWithDiagram = Boolean(page.flow) && diagram.checked;
   if (!SETTINGS.collector) {
+    // A link cannot carry a picture, so it is copied and can be pasted into the form.
+    if (shot.png) navigator.clipboard.write([new ClipboardItem({ "image/png": shot.png })]).catch(() => {});
     const tab = window.open("", "_blank");
     const address = await toIssue(topic.value, words.value.trim(), isWithDiagram);
     if (tab) {
       tab.opener = null;
       tab.location = address;
       $("feedback-box").close();
+      if (shot.png) say("diagram-note", "Your screenshot is copied. Paste it into the form on GitHub with Ctrl+V.");
+      shot.drop();
     } else location.href = address;
     return;
   }
@@ -169,10 +269,12 @@ $("feedback-form").addEventListener("submit", async (event) => {
     Object.assign(part, { flow: page.flow, language: page.language, code: $("code").value });
     if (current?.picture && !current.isPictureSent) Object.assign(part, { picture: await smaller(current.picture), size: current.size, read: current.read });
   }
-  const isSent = await send(part);
+  const picture = shot.png && (await smaller(shot.png));
+  const isSent = (await send(part)) && (!picture || (await send({ part: "shot", id: part.id, picture })));
   $("feedback-send").disabled = false;
   if (isSent) {
     words.value = "";
+    shot.drop();
     $("feedback-note").textContent = "Thank you. Your feedback has arrived.";
   } else $("feedback-note").textContent = "This could not be sent. Your words are still here, so try again in a moment.";
 });

@@ -12,6 +12,7 @@ const page = {
   styled: null, // what the look controls change: { step: id } or { arrow: [from, to] }
   problemLine: 0,
   turn: 0, // only the newest answer counts
+  fresh: new Set(), // lines that changed while another language was open
 };
 
 // -- Talking to the engine -------------------------------------------------------------------
@@ -68,7 +69,7 @@ function forgetPicture() {
 
 async function openPicture(file, isExample = false) {
   const turn = ++page.turn;
-  say("diagram-note", "Reading the diagram…");
+  const waited = waitFor.begin(file);
   try {
     const png = await toPng(file);
     const found = await ask("detect", png);
@@ -76,6 +77,7 @@ async function openPicture(file, isExample = false) {
     if (turn !== page.turn) return;
     lessons.finish();
     forgetPicture();
+    tabs.forget();
     page.picture = { url: URL.createObjectURL(png), size: found.size };
     setCode(written.code);
     show(written.flow);
@@ -83,7 +85,12 @@ async function openPicture(file, isExample = false) {
     say("diagram-note", `${describe(written.flow)} Double-click a step to name it.`);
     lessons.begin(png, written.flow, isExample);
   } catch (error) {
-    if (turn === page.turn) say("diagram-note", error.message, true);
+    if (turn === page.turn) {
+      say("diagram-note", error.message, true);
+      say("code-note", page.flow ? "This is still the diagram from before." : "");
+    }
+  } finally {
+    waitFor.end(waited);
   }
 }
 
@@ -440,6 +447,7 @@ function show(flow) {
   showStyler();
   followCaret();
   keepVersion();
+  tabs.follow();
 }
 
 /** A group, a lane or a legend behind the steps, with its name. */
@@ -617,6 +625,7 @@ function paint() {
     lines
       .map((line, i) => {
         if (i + 1 === page.problemLine) return `<span class="wrong">${line || " "}</span>`;
+        if (page.fresh.has(i + 1)) return `<span class="fresh">${line || " "}</span>`;
         return here && i + 1 === here.line && !page.problemLine ? `<span class="here">${line}</span>` : line;
       })
       .join("\n") + "\n ";
@@ -688,12 +697,14 @@ async function readCode(previous = page.flow) {
       say("code-note", `Line ${found.problem.line}. ${found.problem.message}`, true);
       say("diagram-note", page.flow ? "Showing the last version that could be read." : "");
       paint();
+      tabs.draw();
       return;
     }
     page.problemLine = 0;
     show(found.flow);
     say("code-note", "The diagram matches the code.");
     say("diagram-note", describe(found.flow));
+    tabs.draw();
   } catch (error) {
     if (turn === page.turn) say("code-note", error.message, true);
   }
@@ -760,16 +771,18 @@ const shapeOf = (flow) =>
 
 async function changeLanguage(language) {
   if (page.problemLine) {
-    $("language").value = page.language;
     say("code-note", `Fix line ${page.problemLine} before you change the language.`, true);
     return;
   }
   const was = page.language;
   if (!page.flow) {
     page.language = language;
+    paint();
+    tabs.draw();
     return;
   }
-  page.drafts[was] = { code: input.value, shape: shapeOf(page.flow) };
+  clearTimeout(waiting);
+  page.drafts[was] = { code: input.value, shape: shapeOf(page.flow), isOwn: await hasOwnCode(was) };
   const draft = page.drafts[language];
   const turn = ++page.turn;
   const isCurrent = draft?.shape === shapeOf(page.flow);
@@ -777,14 +790,29 @@ async function changeLanguage(language) {
     ? { code: draft.code, ...(await ask("read", { code: draft.code, language, previous: page.flow })) }
     : await ask("write", { flow: page.flow, language });
   if (turn !== page.turn) return;
+  const seen = tabs.seen[language];
+  const fresh = seen === undefined || seen === next.code ? [] : newLines(seen, next.code);
+  tabs.seen[was] = page.drafts[was].code;
+  tabs.written[was] = page.drafts[was];
   page.language = language;
   setCode(next.code);
   show(next.flow);
-  if (!isCurrent) {
-    const isCode = was !== "mermaid";
-    const kept = isCode ? " Code you added inside steps stays in the other language." : "";
-    say("code-note", `Written from the diagram.${kept} ${hasLook(next.flow) ? LIMITS[language] : ""}`);
-  }
+  markLines(fresh);
+  tabs.draw();
+  paint();
+  const parts = [
+    fresh.length ? `${count(fresh.length, "line")} changed since you last looked at ${LANGUAGES[language]}.` : "Written from the same diagram.",
+    page.drafts[was].isOwn ? `Code you added inside steps stays in ${LANGUAGES[was]}.` : "",
+    hasLook(next.flow) && !fresh.length ? LIMITS[language] : "",
+  ];
+  say("code-note", parts.filter(Boolean).join(" "));
+}
+
+/** True if there is more in the code than the diagram says, such as what a step does. */
+async function hasOwnCode(language) {
+  if (language === "mermaid") return false;
+  const plain = await ask("write", { flow: page.flow, language });
+  return newLines(plain.code, input.value).length > 0;
 }
 
 /** Run the code and compare every way through it with the diagram. */
@@ -813,7 +841,6 @@ $("file").addEventListener("change", () => {
   if ($("file").files[0]) openPicture($("file").files[0]);
   $("file").value = "";
 });
-$("language").addEventListener("change", (event) => changeLanguage(event.target.value));
 $("compare").addEventListener("change", (event) => {
   $("diagram").classList.toggle("is-comparing", event.target.checked);
   if (page.flow) show(page.flow);
@@ -837,9 +864,10 @@ async function openChart(text) {
   try {
     const chart = isLink(text) ? await unpackLink(text) : text;
     if (!chart) throw new Error();
-    page.language = $("language").value = "mermaid";
+    page.language = "mermaid";
     lessons.beginText();
     forgetPicture();
+    tabs.forget();
     page.flow = null;
     setCode(chart.replace(/\s+$/, "\n"), true);
     clearTimeout(waiting);
@@ -849,7 +877,10 @@ async function openChart(text) {
   }
 }
 
+const isBoxOpen = () => Boolean(document.querySelector("dialog[open]"));
+
 document.addEventListener("paste", (event) => {
+  if (isBoxOpen()) return;
   const text = event.clipboardData.getData("text/plain");
   const target = event.target.closest?.("input, textarea");
   // A chart pasted into the middle of other Mermaid text is an ordinary edit.
@@ -872,10 +903,12 @@ document.addEventListener("drop", (event) => {
   event.preventDefault();
   drags = 0;
   $("diagram").classList.remove("is-over");
-  if (event.dataTransfer.files[0]) openPicture(event.dataTransfer.files[0]);
+  if (event.dataTransfer.files[0] && !isBoxOpen()) openPicture(event.dataTransfer.files[0]);
 });
 
 input.addEventListener("input", () => {
+  page.fresh.clear();
+  lessons.edited();
   paint();
   page.turn++; // an answer about older code no longer counts
   clearTimeout(waiting);
@@ -943,6 +976,7 @@ $("name").addEventListener("keydown", (event) => {
 $("copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(input.value);
   say("code-note", "Code copied.");
+  lessons.ask("The code is copied.");
 });
 const divider = $("divider");
 const split = (percent) =>

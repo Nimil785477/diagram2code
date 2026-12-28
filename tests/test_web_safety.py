@@ -129,3 +129,20 @@ def test_the_guide_has_52_terms_and_every_chart_in_it_opens() -> None:
     assert len(charts) == 52
     for chart in charts:
         assert len(read_code(chart, "mermaid")["nodes"]) >= 2, chart
+
+
+def test_every_part_that_the_app_uses_is_on_its_page() -> None:
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r'<script src="([^"]+)"', page)
+    assert {"sync.js", "wait.js", "feedback.js"} <= set(scripts)
+    ids = re.findall(r'\bid="([^"]+)"', page)
+    assert len(ids) == len(set(ids))
+    for script in scripts:
+        for name in re.findall(r'\$\("([\w-]+)"\)', (STATIC / script).read_text(encoding="utf-8")):
+            assert name in ids, f"{script} uses #{name}"
+
+
+def test_an_answer_to_the_question_is_only_sent_after_a_yes() -> None:
+    text = (STATIC / "feedback.js").read_text(encoding="utf-8")
+    line = next(line for line in text.splitlines() if 'part: "verdict"' in line)
+    assert line.strip().startswith("if (lessons.isOn")
