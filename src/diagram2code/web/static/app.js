@@ -347,11 +347,12 @@ function show(flow) {
   const [xs, ys] = [corners.map((p) => p[0]), corners.map((p) => p[1])];
   let [left, right] = [Math.min(...xs) - 50, Math.max(...xs) + 50];
   let [top, bottom] = [Math.min(...ys) - 60, Math.max(...ys) + 40];
-  if (page.picture && $("compare").checked) {
+  if (page.picture && ($("compare").checked || view.isBeside)) {
     // All of the picture, also where nothing was found in it.
     const [width, height] = page.picture.size;
-    [left, top] = [Math.min(left + 40, 0), Math.min(top + 50, 0)];
-    [right, bottom] = [Math.max(right - 40, width), Math.max(bottom - 30, height)];
+    const rim = view.isBeside ? 0.03 * Math.max(width, height) : 0;
+    [left, top] = [Math.min(left + 40, -rim), Math.min(top + 50, -rim)];
+    [right, bottom] = [Math.max(right - 40, width + rim), Math.max(bottom - 30, height + rim)];
   }
   view.fit([left, top, right - left, bottom - top]);
 
@@ -372,7 +373,8 @@ function show(flow) {
     }
     return `url(#${tips.get(color)})`;
   };
-  canvas.style.background = look.page || "";
+  canvas.style.setProperty("--back", look.page || "");
+  canvas.classList.toggle("has-page", Boolean(look.page));
   canvas.classList.toggle("on-dark", isDark(look.page));
   if (page.picture) {
     const [width, height] = page.picture.size;
@@ -451,9 +453,10 @@ function show(flow) {
   }
   canvas.replaceChildren(...parts);
   $("empty").hidden = true;
-  canvas.toggleAttribute("hidden", false);
+  $("stage").hidden = false;
   $("compare-field").hidden = !page.picture;
-  $("diagram").classList.remove("is-stale");
+  $("diagram").classList.remove("is-stale", "is-empty");
+  view.showOriginal();
   for (const id of ["copy", "check", "share", "export"]) $(id).disabled = false;
   if (focused) canvas.querySelector(`.step[data-id="${CSS.escape(focused)}"]`)?.focus();
   showStyler();
@@ -677,6 +680,7 @@ function followCaret() {
   const above = steps.filter((n) => n.line - 1 <= line);
   page.here = above.length && document.activeElement === input ? above[above.length - 1].id : page.here;
   document.querySelectorAll(".step, .halo").forEach((s) => s.classList.toggle("is-here", s.dataset.id === page.here));
+  view.mark();
   paint();
 }
 
@@ -695,6 +699,7 @@ function goTo(id) {
   showStyler();
   showLine(step?.line);
   document.querySelectorAll(".step, .halo").forEach((s) => s.classList.toggle("is-here", s.dataset.id === id));
+  view.mark();
   paint();
 }
 

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **Side by side**: the original picture next to the diagram. Both zoom and move together, and a chosen step is
+  marked in both.
+- Dotted paper behind the diagram. It is not part of an exported picture.
 - History keeps the pictures too, up to 100 versions. It can be saved as a file and opened in another browser.
 
 ### Fixed

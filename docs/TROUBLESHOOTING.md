@@ -32,7 +32,7 @@ and type its name.
 **"No boxes found".** The steps need an outline or a fill. Cut the picture down to the chart, take it with
 more light, or draw faint lines again.
 
-**Arrows are missing or turned around.** Turn on **Show the original picture** and compare. Crowded drawings,
+**Arrows are missing or turned around.** Press **Side by side** and compare. Crowded drawings,
 lines without arrowheads and lines that share a stretch are the hard cases. Correct the arrow in the code.
 In Mermaid that is one short line.
 

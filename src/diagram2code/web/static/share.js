@@ -146,6 +146,7 @@ function drawing() {
   const pane = $("diagram");
   const isComparing = pane.classList.contains("is-comparing");
   pane.classList.remove("is-comparing");
+  pane.classList.add("is-export"); // words on arrows have the colour of the page around them
   const copy = canvas.cloneNode(true);
   const [from, to] = [canvas.querySelectorAll("*"), copy.querySelectorAll("*")];
   from.forEach((element, i) => {
@@ -159,6 +160,7 @@ function drawing() {
       else if (name === "fill") to[i].setAttribute(name, "none");
     }
   });
+  pane.classList.remove("is-export");
   if (isComparing) pane.classList.add("is-comparing");
   copy.querySelectorAll(".halo, .grip, .picture").forEach((element) => element.remove());
   for (const element of [copy, ...copy.querySelectorAll("*")]) {

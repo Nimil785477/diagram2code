@@ -10,6 +10,8 @@
   --line: #2a5da8;
   --marker: #ffdf5e;
   --wrong: #b42318;
+  --desk: #f0f2f4; /* behind the diagram, with dots */
+  --dot: #bcc5ce;
   --lettering: Bahnschrift, "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
   --typed: "Cascadia Code", "SF Mono", Consolas, "DejaVu Sans Mono", monospace;
 }
@@ -241,7 +243,7 @@ body {
   display: grid;
   place-items: center;
   padding: 48px 32px 62px;
-  background: var(--sheet);
+  background: var(--desk);
 }
 
 .reading-frame {
@@ -345,9 +347,23 @@ body {
   }
 }
 
-/* Diagram */
+/* Diagram. It lies on dotted paper, and the dots move with it. */
 .diagram {
-  background: var(--sheet);
+  --back: var(--desk);
+
+  background-color: var(--desk);
+}
+
+.diagram.is-export {
+  --back: var(--sheet);
+}
+
+.diagram.is-empty,
+.stage,
+.canvas.has-page {
+  background-image: radial-gradient(circle, var(--dot) 1.1px, transparent 1.5px);
+  background-position: var(--grid-x, 0) var(--grid-y, 0);
+  background-size: 16px 16px;
 }
 
 .diagram.is-over {
@@ -362,6 +378,7 @@ body {
   max-width: 34ch;
   margin: 0 auto;
   padding: 24px;
+  background: linear-gradient(transparent 35%, var(--desk) 42% 58%, transparent 65%); /* no dots behind the words */
 }
 
 .empty p {
@@ -376,10 +393,65 @@ body {
   line-height: 1.15;
 }
 
+.stage,
+.side {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.side {
+  position: relative;
+}
+
+.is-beside .side + .side {
+  border-left: 1px solid var(--rule);
+}
+
+.side-name {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  z-index: 1;
+  display: none;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--soft);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.is-beside .side-name {
+  display: block;
+}
+
 .canvas {
   flex: 1;
   width: 100%;
+  min-width: 0;
   min-height: 0;
+}
+
+.canvas.has-page {
+  background-color: var(--back);
+}
+
+.canvas.on-dark {
+  --dot: rgb(255 255 255 / 14%);
+}
+
+.spot {
+  fill: none;
+}
+
+.spot.is-here {
+  stroke: var(--marker);
+  stroke-width: 5px;
+  vector-effect: non-scaling-stroke;
 }
 
 .canvas.is-zoomed {
@@ -388,10 +460,6 @@ body {
 
 .canvas.is-zoomed:active {
   cursor: grabbing;
-}
-
-.diagram:fullscreen {
-  background: var(--sheet);
 }
 
 /* View tools */
@@ -406,7 +474,7 @@ body {
   background: var(--sheet);
 }
 
-#empty:not([hidden]) ~ .tools {
+.is-empty .tools {
   display: none;
 }
 
@@ -428,6 +496,9 @@ body {
 }
 
 .tool-word {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   padding: 0 10px;
 }
 
@@ -561,7 +632,7 @@ body {
 
 .way text {
   fill: var(--ink);
-  stroke: var(--sheet);
+  stroke: var(--back);
   stroke-width: calc(var(--pen, 2) * 2.5);
   paint-order: stroke;
 }
@@ -572,7 +643,7 @@ body {
 
 .on-dark .way text {
   fill: #fff;
-  stroke: #16233b;
+  stroke: var(--back);
 }
 
 .on-dark .way .line {
@@ -1079,6 +1150,14 @@ body {
 
   .divider {
     display: none;
+  }
+
+  .tool-word span {
+    display: none;
+  }
+
+  .compare {
+    max-width: calc(100% - 190px);
   }
 
   .tabs {

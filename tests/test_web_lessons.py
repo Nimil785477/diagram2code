@@ -83,3 +83,11 @@ def test_only_pictures_are_taken_from_a_history_file() -> None:
     text = (STATIC / "history.js").read_text(encoding="utf-8")
     assert "isPicture(data)" in text.split("async function addVersions")[1]
     assert "innerHTML" not in text
+
+
+def test_the_original_and_the_diagram_always_show_the_same_part() -> None:
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert page.index('id="original"') < page.index('id="canvas"')  # the original is on the left
+    assert page.index('id="zoom-fit"') < page.index('id="beside"')
+    script = (STATIC / "view.js").read_text(encoding="utf-8")
+    assert 'sheets: [$("canvas"), $("original")]' in script

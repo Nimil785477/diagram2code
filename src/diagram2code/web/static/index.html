@@ -32,12 +32,21 @@
     </header>
 
     <main id="panes" class="panes">
-      <section id="diagram" class="pane diagram" aria-label="Diagram">
+      <section id="diagram" class="pane diagram is-empty" aria-label="Diagram">
         <div id="empty" class="empty">
           <p class="empty-lead">Drop a flowchart here</p>
           <p>Paste a screenshot or a Mermaid chart, open a file, or start typing code on the right.</p>
         </div>
-        <svg id="canvas" class="canvas" role="group" aria-label="Live diagram" hidden></svg>
+        <div id="stage" class="stage" hidden>
+          <div id="original-side" class="side" hidden>
+            <p class="side-name">Original</p>
+            <svg id="original" class="canvas" role="img" aria-label="The original picture"></svg>
+          </div>
+          <div class="side">
+            <p class="side-name">Generated</p>
+            <svg id="canvas" class="canvas" role="group" aria-label="Live diagram"></svg>
+          </div>
+        </div>
         <div id="reading" class="reading" aria-hidden="true" hidden>
           <div class="reading-frame"><img id="reading-picture" alt="" /><span class="sweep"></span></div>
         </div>
@@ -49,6 +58,10 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg>
           </button>
           <button id="zoom-fit" class="tool tool-word" type="button" disabled>Fit</button>
+          <button id="beside" class="tool tool-word" type="button" aria-label="Side by side" title="Show the original picture next to the diagram" aria-pressed="false" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2zM8 3v10" /></svg>
+            <span>Side by side</span>
+          </button>
           <button id="full" class="tool" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
           </button>
