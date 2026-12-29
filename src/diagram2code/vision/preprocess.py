@@ -37,6 +37,9 @@ _PAGE_PART = 0.2  # part of the picture that the page covers, at least
 _EVEN = 3  # levels by which pixels of an even page differ
 _HINT = 13  # levels between the page and the inside of a box, at least
 _FILLED = 0.45  # part of its box that a filled shape covers, at least. A diamond covers half
+_DARK_PAGE = 110  # level below which a page is dark, and the strokes on it are light
+_STROKES_TELL = (35, 215)  # levels of a page on which strokes can be lighter or darker
+_STROKE = 30  # levels between the page and a stroke on it, at least
 _CLEAR_FILL = 45  # levels by which a filled shape is darker than the page, if it is easy to see
 _ANY_OUTLINE = 15  # levels by which an outline is darker than page and fill, if there is one
 _CLEAR_OUTLINE = 90  # levels by which an outline is darker than page and fill, if it is easy to see
@@ -103,8 +106,27 @@ def _common(pixels: np.ndarray) -> tuple[np.ndarray, float]:
 
 def dark_on_light(gray: np.ndarray) -> np.ndarray:
     """Invert images that have light strokes on a dark background."""
-    page = float(np.median(gray)) if is_paper(gray) else float(page_color(gray)[0])
-    return 255 - gray if page < 110 else gray
+    if is_paper(gray):
+        return 255 - gray if float(np.median(gray)) < _DARK_PAGE else gray
+    return 255 - gray if _has_light_strokes(gray, float(page_color(gray)[0])) else gray
+
+
+def _has_light_strokes(gray: np.ndarray, page: float) -> bool:
+    """
+    True if lines and words on the page are lighter than it is.
+
+    Black lines on a strong blue are darker than a page that is dark itself, and white lines on it
+    are lighter. Boxes and what is in them say nothing.
+    """
+    if not _STROKES_TELL[0] < page < _STROKES_TELL[1]:
+        return page < _DARK_PAGE
+    away = gray.astype(np.int16) - round(page)
+    large = cv2.morphologyEx(
+        (np.abs(away) > _ONE_COLOUR).astype(np.uint8), cv2.MORPH_OPEN, np.ones((15, 15), np.uint8)
+    )
+    away[cv2.dilate(large, np.ones((9, 9), np.uint8)) > 0] = 0
+    lighter, darker = int((away > _STROKE).sum()), int((away < -_STROKE).sum())
+    return lighter > darker if lighter + darker > _STROKE else page < _DARK_PAGE
 
 
 def to_gray(bgr: np.ndarray) -> np.ndarray:
@@ -123,6 +145,7 @@ def filled_boxes(bgr: np.ndarray) -> list[tuple[Rect, bool]]:
     if found is None:
         return []
     _, page, _, shapes = found
+    gray = dark_on_light(gray)
     boxes = [(cv2.boundingRect(c), _has_outline(gray, c, page, _ANY_OUTLINE)) for c in shapes]
     return _whole_patches(boxes)
 
@@ -133,7 +156,9 @@ def _whole_patches(boxes: list[tuple[Rect, bool]]) -> list[tuple[Rect, bool]]:
     for (x, y, w, h), has_outline in sorted(boxes):
         for i, ((x1, y1, w1, h1), other) in enumerate(whole):
             beside = abs(y - y1) < 4 and abs(h - h1) < 6 and 0 <= x - (x1 + w1) < _CUT
-            below = abs(x - x1) < 4 and abs(w - w1) < 6 and 0 <= y - (y1 + h1) < _CUT
+            # The lid of a solid database is cut off by a curve, so it reaches into the rest.
+            room = y - (y1 + h1)
+            below = abs(x - x1) < 4 and abs(w - w1) < 6 and -0.5 * min(h, h1) < room < _CUT
             if not has_outline and not other and (beside or below):
                 left, top = min(x, x1), min(y, y1)
                 size = max(x + w, x1 + w1) - left, max(y + h, y1 + h1) - top
@@ -217,6 +242,9 @@ def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
     if found is None:
         return None
     colour, page, frames, shapes = found
+    turned = dark_on_light(gray)
+    is_dark = turned is not gray
+    gray = turned
     # The space behind words has none, also where it is as strong in colour as the boxes.
     outlined = [c for c in shapes if _has_outline(gray, c, page, _ANY_OUTLINE)]
     if 3 * len(outlined) >= len(shapes):
@@ -228,7 +256,11 @@ def _with_clear_outlines(bgr: np.ndarray) -> np.ndarray | None:
         and not _has_outline(gray, contour, page, _CLEAR_OUTLINE)
         for contour in shapes
     )
-    if not pale or 2 * pale < len(shapes):
+    if is_dark:
+        # Bright boxes on a dark page are clear as they are. Large letters are such shapes too.
+        if 2 * sum(_is_whole(bgr, contour) for contour in shapes) <= len(shapes):
+            return None
+    elif not pale or 2 * pale < len(shapes):
         return None
     # In colour, since a grey line on a dark blue page is as bright as the page.
     base = np.full(bgr.shape, colour, np.int16)
@@ -260,12 +292,15 @@ def _flat_colours(bgr: np.ndarray) -> list[np.ndarray]:
         coarse = (left >> 3).astype(np.int32)
         counts = np.bincount(coarse[:, 0] << 10 | coarse[:, 1] << 5 | coarse[:, 2])
         code = int(counts.argmax())
-        if counts[code] < _FILL_PART * size:
+        if counts[code] < _FILL_PART * size / 4:
             break
         near = np.array([code >> 10, code >> 5 & 31, code & 31]) * 8 + 4
         colour = np.median(left[(np.abs(left.astype(np.int16) - near) <= 8).all(axis=1)], axis=0)
+        rest = left[(np.abs(left - colour) > _ONE_COLOUR).any(axis=1)]
+        if len(left) - len(rest) < _FILL_PART * size:  # one colour may be counted in four parts
+            break
         colours.append(colour)
-        left = left[(np.abs(left - colour) > _ONE_COLOUR).any(axis=1)]
+        left = rest
         if not len(left):
             break
     return colours
@@ -300,6 +335,18 @@ def _colour_inside(picture: np.ndarray, contour: np.ndarray) -> np.ndarray:
     inside = np.zeros((h, w), np.uint8)
     cv2.drawContours(inside, [contour - [x, y]], -1, 1, cv2.FILLED)
     return np.median(picture[y : y + h, x : x + w][inside > 0], axis=0)
+
+
+def _is_whole(bgr: np.ndarray, contour: np.ndarray) -> bool:
+    """True for a filled box, False for most letters, which have bays and holes."""
+    x, y, w, h = cv2.boundingRect(contour)
+    if cv2.contourArea(contour) < 0.9 * cv2.contourArea(cv2.convexHull(contour)):
+        return False
+    inside = np.zeros((h, w), np.uint8)
+    cv2.drawContours(inside, [contour - [x, y]], -1, 1, cv2.FILLED)
+    pixels = bgr[y : y + h, x : x + w][inside > 0].astype(np.int16)
+    fill = np.median(pixels, axis=0)
+    return bool((np.abs(pixels - fill).max(axis=1) < _STROKE).mean() > 0.75)
 
 
 def _has_outline(gray: np.ndarray, contour: np.ndarray, page: np.ndarray, darker: int) -> bool:

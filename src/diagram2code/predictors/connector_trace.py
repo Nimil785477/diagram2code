@@ -40,6 +40,9 @@ _MIN_CONNECTOR = 14  # px, shortest line that can join two boxes without touchin
 _MIN_REACH, _MAX_REACH = 14.0, 26.0  # px a connector may stop short of a box
 _MIN_HALF = 9.0  # px, shortest visible part of a connector that its label interrupts
 _MAX_GAP = 60.0  # px a label may hide
+_WORD_SPACE = 8  # px between a word on a line and what is left of the line, at most
+_LETTER, _LETTER_SPACE = (5, 30), 9  # px, height of a letter and width of a space
+_CUT_SHARE = 0.6  # how clear a head is at the start of a line cut by a word, at most
 _MAX_TOUCH = 20  # px of a box side one line end can take up
 _STEP = 3.0
 _LOOK = 7.0  # ink needed ahead to keep going
@@ -476,7 +479,8 @@ class ConnectorTracer:
                 if same_end and tails and self._ports_between(a, b) <= set(members):
                     spurious.add((a, b))
 
-        for (tail, head), clear in self._interrupted(by_component).items():
+        around_words = {} if self._by_hand else self._around_words(by_component)
+        for (tail, head), clear in (around_words | self._interrupted(by_component)).items():
             found.setdefault((tail, head), clear)
         return found, spurious
 
@@ -502,6 +506,36 @@ class ConnectorTracer:
             ):
                 return True
         return False
+
+    def _around_words(self, by_component: dict[int, list[int]]) -> dict[tuple[int, int], float]:
+        """Connectors cut in two by a word on them, however short what is left of them is."""
+        ends = {}
+        for component, members in by_component.items():
+            if len({self.ports[i].box for i in members}) == 1:
+                ends[component] = self.ports[max(members, key=lambda i: self.ports[i].head)]
+        letters = np.zeros(self._outside.shape, np.uint8)
+        for i, (x, y, w, h) in enumerate(self._bounds):
+            if i and i not in by_component and _LETTER[0] <= h <= _LETTER[1] and w <= 2 * h:
+                letters[y : y + h, x : x + w] = 1
+        joined = cv2.morphologyEx(letters, cv2.MORPH_CLOSE, np.ones((1, _LETTER_SPACE), np.uint8))
+        count, _, words, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+        found: dict[tuple[int, int], float] = {}
+        for x, y, w, h, _ in words[1:count]:
+            if w < 0.6 * h:
+                continue
+            window = np.s_[
+                max(y - _WORD_SPACE, 0) : y + h + _WORD_SPACE,
+                max(x - _WORD_SPACE, 0) : x + w + _WORD_SPACE,
+            ]
+            near = [c for c in np.unique(self._labels[window]) if c in by_component]
+            if len(near) != 2 or not all(c in ends for c in near):
+                continue
+            second, first = sorted((ends[c] for c in near), key=lambda port: -port.head)
+            if first.box == second.box or self.no_heads:
+                continue
+            if second.head >= _CLEAR_HEAD and first.head <= _CUT_SHARE * second.head:
+                found[(first.box, second.box)] = 1.0
+        return found
 
     def _interrupted(self, by_component: dict[int, list[int]]) -> dict[tuple[int, int], float]:
         """Connectors cut in two by their own label: one half leaves a box, one reaches a box."""

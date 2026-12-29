@@ -36,6 +36,13 @@ from .mermaid import rename_mermaid, restyle_mermaid
 from .read_code import CodeError, read_code
 from .write_code import LANGUAGES, write_code
 
+_POINTED_AT = 0.4  # how clear the arrowhead at such a step is, from 0 to 1, at least
+_SIGNS = {"=", "==", "!=", "+", "-", "*", "/", "%", "&", "<", ">", "<=", ">=", "≤", "≥"}
+# A name, a sign and a number, a name or a sum, as in i = 0, x>10 and c = c + 1
+_FORMULA = re.compile(
+    r"([A-Za-z]\w{0,11})\s*(==|!=|<=|>=|[=<>≤≥])\s*(-?\w+(?:\s*[-+*/%†]\s*\w+|[\]|])?)"
+)
+_STEP_SIZE = 0.8  # width and height of a step next to the others, at least. Words take less
 MOST_CODE = 400_000  # characters. Longer text is not a flowchart
 
 
@@ -138,6 +145,7 @@ def _with_words(
     known = [node.bbox for node in nodes]
     more: list[Node] = []
     outlined: set[int] = set()
+    large: set[int] = set()  # steps that were found by their fill alone
     # Without an outline, the words in a box would seem to belong to the arrow that ends there.
     plain = gray.copy()
     for box, has_outline in filled_boxes(bgr):
@@ -168,9 +176,24 @@ def _with_words(
     boxes = {n.id: n.bbox for n in everything}
     words = find_word_boxes(boxes, fills, joined, edges, marks)
     kept = {n.id for n in nodes} | {w.box for w in words} | outlined
+    # In a chart where every step has its own colour, one that is as large as the others is a step.
+    steps = [box for i, box in boxes.items() if i not in {w.box for w in words}]
+    if steps:
+        wide, high = (_STEP_SIZE * float(np.median([box[k] for box in steps])) for k in (2, 3))
+        words = [w for w in words if boxes[w.box][2] < wide or boxes[w.box][3] < high]
+        # So is a large box with words that an arrow points at, such as a black database.
+        ends = [(a, *at) for (a, _), at in joined.items()]
+        ends += [(b, at_b, at_a) for (_, b), (at_a, at_b) in joined.items()]
+        reached = {i for i, here, there in ends if here > max(_POINTED_AT, 3 * there)}
+        large = {n.id for n in more if boxes[n.id][3] >= high and boxes[n.id][2] >= 0.6 * wide}
+        large &= reached
+        kept |= large
     if len(kept) < len(everything) or not words and not np.array_equal(plain, gray):
         everything = [n for n in everything if n.id in kept]
-        edges = detect_edges(gray, everything)
+        # Arrows to steps that are solid are only clear next to an outline, the others as drawn.
+        added = [edge for edge in edges if set(edge) & large and set(edge) <= kept]
+        edges = detect_edges(gray, [n for n in everything if n.id not in large])
+        edges += added
     return everything, edges, words
 
 
@@ -338,12 +361,28 @@ def _labels(bgr: np.ndarray, nodes: list[Node], letters: set[int]) -> dict[int, 
 
 def _clean(text: str) -> str:
     """Drop what is not a label: stray marks, and strokes read as a letter or two."""
-    words = [w for w in text.split() if any(c.isalnum() for c in w)]
+    parts = text.split()
+    words = [
+        word
+        for i, word in enumerate(parts)
+        if any(c.isalnum() for c in word) or word in _SIGNS and 0 < i < len(parts) - 1
+    ]
+    formula = _FORMULA.fullmatch(" ".join(words).strip("|_~*'\"`“”‘’., "))
+    if formula:
+        return _formula(*formula.groups())
     if len(words) > 1 and len(words[0]) == 1 and words[0].islower():
         words = words[1:]
     label = " ".join(words).strip("|<>_-—~=*'\"`“”‘’.,:;/\\ ")
     letters = sum(c.isalnum() for c in label)
     return label if letters >= 3 and letters >= 0.6 * len(label.replace(" ", "")) else ""
+
+
+def _formula(name: str, sign: str, value: str) -> str:
+    """A short formula such as c = c + 1, with even spaces. A plus is often read as a t."""
+    step = re.fullmatch(rf"{re.escape(name)}\s*[+t†]{{1,2}}\s*([1lI|\]]|\d+)", value)
+    if sign == "=" and step:
+        value = f"{name} + {step[1] if step[1].isdigit() else 1}"
+    return f"{name} {sign} {value}"
 
 
 def write(flow: Flow, language: str) -> dict[str, Any]:

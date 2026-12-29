@@ -17,7 +17,7 @@ from diagram2code.vision.preprocess import fine_ink
 
 _LETTER_HEIGHT = 34  # px, a size Tesseract reads well
 _FEW_LETTERS = 1.3  # width next to height, up to which the writing can be a single letter
-_OPPOSITE = {"yes": "no", "true": "false", "y": "n"}
+_OPPOSITE = {"yes": "no", "true": "false", "y": "n", "ok": "not ok"}
 _OPPOSITE |= {no: yes for yes, no in _OPPOSITE.items()}
 _NEARLY = {
     "yes": re.compile(r"[yv][eaocpr][scear5]|[yv]es|es|yes[a-z]"),
@@ -182,14 +182,15 @@ def extract_edge_labels(
                 near.append((distance, word, edge))
 
     found: dict[tuple[int, int], str] = {}
+    unsure: dict[tuple[int, int], tuple[str, tuple[int, int, int, int]]] = {}
     words: dict[tuple[int, int], tuple[int, int, int, int]] = {}
     used: set[tuple[int, int, int, int]] = set()
-    for _, word, edge in sorted(near):
+    for distance, word, edge in sorted(near):
         if word in used or edge in found:
             continue
         x, y, w, h = word
         crop = _without_stubs(gray[max(y - 3, 0) : y + h + 3, max(x - 3, 0) : x + w + 3])
-        lines = max(round(h / max(0.45 * side, 1)), 1)
+        lines = max(round(h / max(0.45 * side, 1)), _count_lines(crop), 1)
         zoom = float(np.clip(_LETTER_HEIGHT * lines / h, 0.5, 5.0))
         crop = cv2.resize(crop, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
         crop = cv2.copyMakeBorder(crop, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
@@ -201,8 +202,22 @@ def extract_edge_labels(
         if not text and ways_out[edge[0]] == 2 and _LETTER[0] * h < w < _LETTER[1] * h:
             text = _arrow_text(_read(crop, "--psm 10") or "")  # a lone Y or N
             text = text if text in ("Y", "N") else ""
-        if text or ways_out[edge[0]] == 2:
-            found[edge] = _answer(text) if text and ways_out[edge[0]] > 1 else text
+        text = _answer(text) if text and ways_out[edge[0]] > 1 else text
+        # What is left of an arrow can look like a letter. A clear word a bit further away wins.
+        if ways_out[edge[0]] > 1 and len(text) <= 2 and text.lower() not in _OPPOSITE:
+            if text or ways_out[edge[0]] == 2:
+                known = unsure.get(edge)
+                if known is None or text and not known[0]:
+                    unsure[edge] = (text, word)
+        # One or two letters are a bit of the arrow, unless they are a No. So is a sign on it.
+        elif text and (
+            len(text) > 2 or text.lower() in _OPPOSITE or distance > 2 and not text.isalpha()
+        ):
+            found[edge] = text
+            words[edge] = word
+    for edge, (text, word) in unsure.items():
+        if edge not in found:
+            found[edge] = text
             words[edge] = word
     for (source, target), text in list(found.items()):
         # Next to a clear Yes, a word that cannot be read on the only other way out is a No.
@@ -220,6 +235,14 @@ def extract_edge_labels(
     if places is not None:
         places.update({edge: words[edge] for edge in found})
     return found
+
+
+def _count_lines(crop: np.ndarray) -> int:
+    """How many lines of text there are, with free space between them."""
+    inked = (crop < int(crop.max()) - 40).any(axis=1).astype(np.int8)
+    turns = np.flatnonzero(np.diff(np.concatenate([[0], inked, [0]])))
+    heights = turns[1::2] - turns[::2]
+    return int((heights > 0.5 * heights.max()).sum()) if len(heights) else 0
 
 
 def _without_stubs(crop: np.ndarray) -> np.ndarray:
@@ -269,6 +292,7 @@ def _arrow_text(text: str) -> str:
     text = " ".join(text.split()).strip("|_—~*'\"`“”‘’.,:;/\\ ")
     if text in {"+", "=", "<", ">", "?", "!", "%", "#", "&"}:
         return text
+    text = re.sub(r"[\s<>=-]+$", "", text)  # what is left of an arrowhead behind the word
     text = text.strip("-") if not text[:2].strip("-").isdigit() else text.rstrip("-")
     if not any(c.isalnum() for c in text) or len(text) > 48:
         return ""
@@ -295,13 +319,20 @@ def _without_lines(gray: np.ndarray, trails: Iterable[np.ndarray], reach: float)
             continue
         at = (points[:, 1], points[:, 0])
         width = max(int(round(2 * float(np.median(depth[at])))) + 2, 3)
-        cv2.polylines(lines, [points.reshape(-1, 1, 2)], False, 1, width)
+        line = np.zeros(gray.shape, np.uint8)
+        cv2.polylines(line, [points.reshape(-1, 1, 2)], False, 1, width)
+        lines |= line
         # A word may be written on the line, which stops before it and goes on after it.
         ends = strokes[(points[[0, 2, 4, -5, -3, -1], 1], points[[0, 2, 4, -5, -3, -1], 0])]
-        for stroke in np.setdiff1d(strokes[at], [0, *ends]):
-            left, top, wide, high, _ = sizes[stroke]
-            if high <= 1.3 * reach and wide <= 2.2 * reach and max(wide, high) > 1.6 * width:
-                letters |= strokes == stroke
+        for stroke in np.setdiff1d(strokes[line > 0], [0, *ends]):
+            left, top, wide, high, area = sizes[stroke]
+            # A small letter on a thick line is no larger than a dash, but a dash has no holes.
+            is_letter = max(wide, high) > 1.6 * width or (
+                min(wide, high) > 0.7 * width and area < 0.75 * wide * high
+            )
+            if high <= 1.3 * reach and wide <= 2.2 * reach and is_letter:
+                for part in _same_word(sizes, stroke):
+                    letters |= strokes == part
         x, y = points[-1]
         window = np.s_[
             max(y - int(reach), 0) : y + int(reach), max(x - int(reach), 0) : x + int(reach)
@@ -309,8 +340,26 @@ def _without_lines(gray: np.ndarray, trails: Iterable[np.ndarray], reach: float)
         mine = np.isin(strokes[window], np.setdiff1d(strokes[at], [0])).astype(np.uint8)
         lines[window] |= cv2.dilate(mine, np.ones((3, 3), np.uint8))
     lines[letters] = 0
-    page = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    # Wider than an arrowhead, or the middle of a large one would stay.
+    room = max(15, round(0.7 * reach)) | 1
+    page = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((room, room), np.uint8))
     return np.where(lines > 0, page, gray)
+
+
+def _same_word(sizes: np.ndarray, first: int) -> list[int]:
+    """The strokes in a row with this one, as close and as high as the letters of a word."""
+    word, seen = [first], {0, first}
+    for stroke in word:
+        x, y, w, h, _ = sizes[stroke]
+        room = 0.6 * h
+        left, top, wide, high = sizes[:, 0], sizes[:, 1], sizes[:, 2], sizes[:, 3]
+        beside = (left <= x + w + room) & (left + wide >= x - room)
+        level = np.minimum(top + high, y + h) - np.maximum(top, y) > 0.5 * np.minimum(high, h)
+        alike = (high > 0.4 * h) & (high < 2.5 * h) & (wide < 4 * h)
+        new = [int(i) for i in np.flatnonzero(beside & level & alike) if i not in seen]
+        word += new
+        seen.update(new)
+    return word
 
 
 def _gap(path: np.ndarray, box: tuple[int, int, int, int]) -> float:

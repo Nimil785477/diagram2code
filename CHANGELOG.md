@@ -7,6 +7,12 @@
 
 ### Fixed
 - The website reads text as well as the installed app. It often missed Yes, No, Y and N.
+- Coloured charts: a step in a colour of its own is no longer taken for the words of an arrow, and a solid step
+  with small words is no longer taken for a bar.
+- Dark pages: letters of a title are no longer read as steps, and thick white arrows not as bars. The strokes tell
+  if a page counts as dark, so black lines on strong blue work too.
+- Yes and No next to an arrowhead, on a thick line, or right after a corner. Two lines of words beside an arrow.
+- Short formulas such as `c = 1` and `c = c + 1`, and signs in a text, as in `count < 10`.
 - A new picture is always shown. Before, the old diagram came back if the code had just been changed or a
   tab was clicked while the picture was read.
 - `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.

@@ -23,6 +23,8 @@ _ASPECT = 3.6  # length of a bar next to its thickness, at least
 _APART = (4, 22)  # px between the two lines of parallel mode
 _THIN = 7  # px, thickness of one of these lines, at most, with the lean of a pen
 _DOT = (13, 30)  # px, size of a junction dot
+_THICKER = 1.4  # thickness of a bar next to that of the arrows, at least
+_WORDS_IN, _BLANK = 60, 0.015  # levels between words and their box, and their part of a bar
 _FULL = 0.94  # part of a solid shape, without its rim, that is dark
 _TINY = 12  # px, size below which that says nothing
 _CLEAR = 9.0  # px between such a dot and the nearest node
@@ -40,6 +42,7 @@ def find_bars(gray: np.ndarray, boxes: list[Box], side: float) -> list[tuple[Box
     ink = fine_ink(small)
     ink = (ink & ~page_lines(ink, nodes) | (solid > 0)).astype(np.uint8)
     found: list[tuple[Box, str]] = []
+    lines: list[float] = []  # thickness of the thick arrows
     for upright in (False, True):
         for name, search, picture in (("bar", _bars, solid), ("parallel", _pairs, ink)):
             if paper and name == "parallel":
@@ -49,6 +52,13 @@ def find_bars(gray: np.ndarray, boxes: list[Box], side: float) -> list[tuple[Box
             for x, y, w, h in search(np.ascontiguousarray(turned), np.ascontiguousarray(around)):
                 if not paper or w >= 2 * _LONG and w >= 6 * h:
                     found.append(((y, x, h, w) if upright else (x, y, w, h), name))
+        turned = np.ascontiguousarray(solid.T if upright else solid)
+        for x, y, w, h in _thick_lines(turned):
+            if all(_apart((y, x, h, w) if upright else (x, y, w, h), node) for node in nodes):
+                lines.append(h)
+    # Where arrows are as thick as that, it is a part of one.
+    if lines:
+        found = [(b, name) for b, name in found if min(b[2:]) > _THICKER * float(np.median(lines))]
     # An arrowhead at a step is about as large as a dot. Junctions keep a distance.
     ends = [*nodes, *(box for box, _ in found)]
     found += [
@@ -82,15 +92,29 @@ def _grown(box: Box, by: float) -> Box:
 
 def _bars(solid: np.ndarray, ink: np.ndarray) -> list[Box]:
     """Thick level bars. Arrows that end at them are too thin to stay."""
-    kernel = np.ones((_BAR[0], _LONG // 2), np.uint8)
+    return [
+        box
+        for box in _strips(solid)
+        if _touched(ink, *box) and not _goes_on(solid, *box) and not _has_wings(solid, *box)
+    ]
+
+
+def _thick_lines(solid: np.ndarray) -> list[Box]:
+    """The straight level parts of arrows that are as thick as a bar."""
+    strips = _strips(solid, _BAR[0] - 2)
+    return [box for box in strips if _goes_on(solid, *box) or _has_wings(solid, *box)]
+
+
+def _strips(solid: np.ndarray, thick: int = _BAR[0]) -> list[tuple[int, int, int, int]]:
+    """Solid level strips of this thickness, at least."""
+    kernel = np.ones((thick, _LONG // 2), np.uint8)
     body = cv2.morphologyEx(solid, cv2.MORPH_OPEN, kernel)
     count, _, stats, _ = cv2.connectedComponentsWithStats(body)
-    boxes = []
-    for x, y, w, h, area in stats[1:count].tolist():
-        if w >= _LONG and h <= _BAR[1] and w >= _ASPECT * h and area > 0.78 * w * h:
-            if _touched(ink, x, y, w, h) and not _goes_on(solid, x, y, w, h):
-                boxes.append((x, y, w, h))
-    return boxes
+    return [
+        (x, y, w, h)
+        for x, y, w, h, area in stats[1:count].tolist()
+        if w >= _LONG and h <= _BAR[1] and w >= _ASPECT * h and area > 0.78 * w * h
+    ]
 
 
 def _goes_on(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
@@ -98,6 +122,20 @@ def _goes_on(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
     rows = slice(max(y - h // 2, 0), y + h + h // 2 + 1)
     beyond = [column for column in (x - 4, x + w + 3) if 0 <= column < solid.shape[1]]
     return any(solid[rows, column].sum() >= 0.6 * h for column in beyond)
+
+
+def _has_wings(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
+    """True for a thick arrow with an open head: short wings to both sides at one of its ends."""
+
+    def inked(row: int, columns: slice) -> bool:
+        return 0 <= row < len(solid) and bool(solid[row, columns].any())
+
+    for columns in (slice(max(x - h, 0), x + 4 * h), slice(x + w - 4 * h, x + w + h)):
+        near = [inked(row, columns) for row in (y - h, y + 2 * h - 1)]
+        far = [inked(row, columns) for row in (y - 6 * h, y + 7 * h)]
+        if all(near) and not any(far):
+            return True
+    return False
 
 
 def _touched(ink: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
@@ -213,7 +251,8 @@ def solid_shape(gray: np.ndarray, box: Box) -> str | None:
     core = inside[rim : h - rim, rim : w - rim]
     # Words in a dark box are light.
     full = core.size == 0 or float((core < paper - _DARK * (paper - dark)).mean()) > _FULL
-    if long >= 2.6 * short and solid > 0.72 and full:
+    written = core.size and np.abs(core.astype(np.int16) - int(np.median(core))) > _WORDS_IN
+    if long >= 2.6 * short and solid > 0.72 and full and np.mean(written) < _BLANK:
         return "bar"
     if long <= 1.35 * short and solid > 0.62 and (full or short < _TINY):
         return "dot"
