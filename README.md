@@ -31,7 +31,8 @@
 
 At **In stock?**, Yes leads to Send parcel. No leads to Tell customer and back to Read basket. Both ways
 are in the code. Look at [the picture](https://github.com/Nimil785477/diagram2code/blob/main/examples/orders.png) or
-[the app in full size](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/web-app.png).
+[the app in full size](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/web-app.png), or
+[both side by side](https://raw.githubusercontent.com/Nimil785477/diagram2code/main/docs/images/side-by-side.png).
 
 ## Try it
 
@@ -70,8 +71,8 @@ Does something not work? See [troubleshooting](https://github.com/Nimil785477/di
 - **Picture to code.** Every step becomes a function that returns the next step, so decisions and loops
   are kept
 - **Code to diagram.** Edit the code and the diagram changes while you type
-- **Correct it.** Lay the original picture under the diagram, rename steps, and change shapes, colours
-  and arrows
+- **Correct it.** Put the original picture next to the diagram or under it, rename steps, and change
+  shapes, colours and arrows
 - **Mermaid.** Paste a chart or a mermaid.live link, or turn a photo into Mermaid for your documentation
 - **Test it.** The app runs the code, answers every question in every way and compares the steps with
   the diagram
