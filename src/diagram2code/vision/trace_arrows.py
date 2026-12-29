@@ -128,6 +128,13 @@ def _part_ways(lines: np.ndarray, boxes: dict[int, tuple], ways: dict[Edge, np.n
                     continue
                 if _length(new) > 1.8 * _length(old) + 60:
                     continue
+                back = ways.get(moved[::-1])  # an arrow that runs the other way has its own line
+                if back is not None:
+                    theirs = np.zeros(lines.shape, np.uint8)
+                    points = np.rint(back).astype(np.int32).reshape(-1, 1, 2)
+                    cv2.polylines(theirs, [points], False, 1, 5)
+                    if _on(theirs, new) > _SHARED[1]:
+                        continue
                 cost = _length(new) + _length(ways[kept]) + 2 * (_kinks(new) + _kinks(ways[kept]))
                 if best is None or cost < best[0]:
                     best = cost, moved, new

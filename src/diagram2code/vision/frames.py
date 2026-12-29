@@ -37,7 +37,8 @@ def without_frames(gray: np.ndarray, plain: np.ndarray, boxes: Sequence[Box]) ->
     tones[: max(page - _PALE, 0)] = 0
     length = max(int(0.4 * side), 12)
     step = float(np.median([box[2] * box[3] for box in boxes]))
-    found: list[tuple[bool, int, np.ndarray, np.ndarray]] = []
+    found: list[tuple[Box, int, np.ndarray, np.ndarray]] = []
+    loose: list[tuple[Box, np.ndarray]] = []  # without a clear border
     for _ in range(4):
         tone = int(tones.argmax())
         if tones[tone] < 2 * side**2:
@@ -71,17 +72,63 @@ def without_frames(gray: np.ndarray, plain: np.ndarray, boxes: Sequence[Box]) ->
             if min(float(s.mean()) for s in sides) < 0.7:
                 continue
             border = _border(plain, (x, y, w, h), tone)
+            fill = np.zeros(gray.shape, bool)
+            fill[y : y + h, x : x + w] = part & (mask[y : y + h, x : x + w] > 0)
+            if border is None and tone != page:
+                loose.append(((x, y, w, h), fill))
             if border is not None:
-                fill = np.zeros(gray.shape, bool)
-                fill[y : y + h, x : x + w] = part & (mask[y : y + h, x : x + w] > 0)
-                found.append((_holds_steps((x, y, w, h), boxes), tone, border, fill))
+                found.append(((x, y, w, h), tone, border, fill))
     # What looks the same as a frame with steps is one too, even if its steps were not found.
-    sure = {tone for holds, tone, _, _ in found if holds}
+    # So are lanes: three or more frames beside each other that end on one line.
+    lanes = _lanes([box for box, *_ in found], 3 * side)
+    sure = {tone for box, tone, _, _ in found if box in lanes or _holds_steps(box, boxes)}
     clean = gray.copy() if sure else gray
+    blank = max(page, int(gray.max()))
     for _, tone, border, fill in found:
         if tone in sure:
-            clean[border | fill] = max(page, int(gray.max()))
+            clean[border | fill] = blank
+    for box, fill in loose:
+        if any(_beside(box, lane) for lane in lanes):
+            clean[fill] = blank
+    if lanes:
+        _clear_headings(clean, plain, lanes, side, blank)
     return clean
+
+
+def _beside(a: Box, b: Box) -> bool:
+    """True if two lanes lie in one row."""
+    return any(abs(a[k] - b[k]) < 6 and abs(a[k + 2] - b[k + 2]) < 9 for k in (0, 1))
+
+
+def _clear_headings(
+    clean: np.ndarray, plain: np.ndarray, lanes: set[Box], side: float, blank: int
+) -> None:
+    """Take out the lines and fills between the headings at the start of lanes, in place."""
+    left, top = min(b[0] for b in lanes), min(b[1] for b in lanes)
+    right, bottom = max(b[0] + b[2] for b in lanes), max(b[1] + b[3] for b in lanes)
+    room = round(1.6 * side)
+    runs_down = sum(b[3] > b[2] for b in lanes) > len(lanes) / 2
+    if runs_down:
+        rows, columns = slice(max(top - room, 0), top + 4), slice(max(left - 8, 0), right + 8)
+    else:
+        rows, columns = slice(max(top - 8, 0), bottom + 8), slice(max(left - room, 0), left + 4)
+    part = plain[rows, columns]
+    drawn = np.zeros(part.shape, np.uint8)
+    dark = (part < int(np.bincount(plain.ravel()).argmax()) - 12).astype(np.uint8)
+    for shape in ((1, max(round(0.6 * side), 12)), (max(round(0.3 * side), 9), 1)):
+        drawn |= cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones(shape, np.uint8))
+    clean[rows, columns][cv2.dilate(drawn, np.ones((3, 3), np.uint8)) > 0] = blank
+
+
+def _lanes(frames: list[Box], long: float) -> set[Box]:
+    lanes: set[Box] = set()
+    for near, size in ((0, 2), (1, 3)):  # lanes that run across, and lanes that run down
+        for one in frames:
+            end = one[near] + one[size]
+            row = {b for b in frames if abs(b[near] + b[size] - end) < 5 and b[size] > long}
+            if len({b[1 - near] // 8 for b in row}) >= 3:
+                lanes |= row
+    return lanes
 
 
 def _holds_steps(frame: Box, boxes: Sequence[Box]) -> bool:

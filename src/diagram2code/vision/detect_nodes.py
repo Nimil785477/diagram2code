@@ -29,6 +29,7 @@ _FIRST_LOOK = (900, 1500, 500)  # px, long side of the picture, for a first idea
 _NODE_SIDES = (45, 62)  # px, short side of a typical node in the readings that count
 _SMALL_SIDE = 130  # px, the same for a reading that only looks for small start and end marks
 _MAX_SIDE = 2600  # px, largest picture to work on
+_TIP = 0.08  # part of its width or height that a diamond may reach beyond the box found
 _MAX_RIM = 9  # px a solid shape may reach beyond the box found inside it
 _SAME = 0.5  # shared part of the smaller box above which two boxes are one node
 _ALIKE = 0.2  # part by which the sides of two boxes of one size differ, at most
@@ -71,6 +72,8 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
     if paper:
         boxes = [box for box in boxes if min(box[2:]) > _SPECK * side]
     ink = fine_ink(gray)
+    if not paper:
+        boxes = [_to_tips(ink, box) for box in boxes]
     whole = [tuple(int(round(v)) for v in _to_outer_edge(ink, box)) for box in boxes]
     whole += [tuple(int(round(v)) for v in box) for box, _ in find_bars(gray, boxes, large)]
     return [Node(i, box) for i, box in enumerate(sorted(whole))]
@@ -147,12 +150,15 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
     On a chart with even outlines the two agree on almost every node, and then the rules are
     trusted with the rest. On a clean scan of a sketch they do not, and only the model counts.
     """
-    spaces = _spaces(fine_ink(gray), [*likely, *outlined])
+    ink = fine_ink(gray)
+    spaces = _spaces(ink, [*likely, *outlined])
     likely = [box for box in likely if box not in spaces]
     outlined = [box for box in outlined if box not in spaces]
     if likely:
         usual = float(np.percentile([min(box[2:]) for box in [*likely, *outlined]], 75))
-        likely = [box for box in likely if min(box[2:]) > _LETTER * usual]
+        likely = [
+            box for box in likely if min(box[2:]) > _LETTER * usual or _is_low(ink, box, usual)
+        ]
     # The model does not look for very large boxes, but it knows one when it sees it.
     fresh = [box for box in outlined if all(_shared(box, other) < 0.2 for other in likely)]
     sure = [s > _CERTAIN for s in node_scores(gray, fresh)]
@@ -174,7 +180,6 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
     if agree and missed:
         # Small circles are often doubted, and boxes with a single letter. A box with words in it
         # that is as large as the others is one of them.
-        ink = fine_ink(gray)
         sizes = [box[2:] for box in placed]
         placed += [
             box
@@ -187,6 +192,12 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
             if score > least and all(_shared(box, other) < 0.2 for other in placed):
                 placed.append(box)
     return placed
+
+
+def _is_low(ink: np.ndarray, box: Box, usual: float) -> bool:
+    """True for a box with one line of words, in a chart where diamonds make most nodes high."""
+    _, _, w, h = box
+    return 0.12 * usual < h < 0.6 * w and _has_text(ink, box)
 
 
 def _spaces(ink: np.ndarray, boxes: list[Box]) -> list[Box]:
@@ -246,6 +257,36 @@ def _to_outer_edge(ink: np.ndarray, box: Box) -> Box:
                 break
             sides[i] += step
     return (sides[0], sides[1], sides[2] - sides[0], sides[3] - sides[1])
+
+
+def _to_tips(ink: np.ndarray, box: Box) -> Box:
+    """Move the sides of a box out to where the two lines that cross each of them meet."""
+    x, y, w, h = box
+    left = _tip(ink.T[::-1], len(ink.T) - 1 - x, y, h, _TIP * w)
+    right = _tip(ink.T, x + w, y, h, _TIP * w)
+    up = _tip(ink[::-1], len(ink) - 1 - y, x, w, _TIP * h)
+    down = _tip(ink, y + h, x, w, _TIP * h)
+    return (x - left, y - up, w + left + right, h + up + down)
+
+
+def _tip(ink: np.ndarray, end: float, start: float, long: float, most: float) -> int:
+    """How many rows below `end` the two sides of a diamond meet, or 0 if there is no such tip."""
+    first, last = max(int(start + 0.25 * long), 0), int(start + 0.75 * long) + 1
+    gap = None
+    for step in range(int(most) + 1):
+        row = int(round(end)) + step
+        if row >= len(ink):
+            return 0
+        inked = np.flatnonzero(ink[row, first:last])
+        breaks = np.flatnonzero(np.diff(inked) > 1)
+        if len(breaks) == 0:
+            return step if gap is not None and gap < 8 and len(inked) else 0
+        now = int(inked[breaks[0] + 1] - inked[breaks[0]])
+        off = (inked[breaks[0]] + inked[breaks[0] + 1]) / 2 + first - (start + long / 2)
+        if len(breaks) > 1 or gap is not None and now > gap or abs(off) > 0.06 * long + 2:
+            return 0
+        gap = now
+    return 0
 
 
 def _dots(gray: np.ndarray, scale: float) -> Iterator[Box]:

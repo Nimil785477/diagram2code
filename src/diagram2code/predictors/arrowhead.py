@@ -90,6 +90,50 @@ def head_score(
     return 1.0 / (1.0 + math.exp(-max(min(best, 30.0), -30.0)))
 
 
+def thick_head_score(
+    ink: np.ndarray, point: np.ndarray, outward: np.ndarray, width: float, depth: float
+) -> float | None:
+    """
+    How much the end of a thick line looks like an arrowhead, or None if no line can be seen.
+
+    The head of a line this thick is hardly wider than the line. It counts how far the ink
+    reaches on both sides of the line, over a head's length from the box.
+    """
+    normal = np.array([-outward[1], outward[0]])
+    along = np.arange(-depth, 9.0 * width)
+    half = int(4 * width)
+    rows = sample(
+        ink,
+        point + along[:, None, None] * outward + np.arange(-half, half + 1)[None, :, None] * normal,
+    )
+    middle = rows[:, half - 1 : half + 2].any(axis=1)
+    # How far the ink goes on without a gap, to one side and to the other.
+    left = np.cumprod(rows[:, half - 1 :: -1], axis=1).sum(axis=1)
+    right = np.cumprod(rows[:, half + 1 :], axis=1).sum(axis=1)
+    whole = (left + right + 1) * middle
+    line = np.flatnonzero((along >= 0) & middle & (whole < 3 * width))
+    if len(line) < width:
+        return None
+    usual, width = width, float(np.median(whole[line]))
+    if width < 0.8 * usual:
+        return None  # a thin one next to thick ones
+    line = line[np.abs(whole[line] - width) < 0.25 * width]
+    shift = float(np.median((right - left)[line])) / 2.0
+    # Wider than any arrowhead is the side of the box.
+    outline = np.flatnonzero((whole > 1.5 * half) & (along < 1.5 * width))
+    first = int(outline[-1]) + 1 if len(outline) else int(depth)
+    if len(outline):  # which a line that comes in at a slant leaves bit by bit
+        while first + 1 < len(whole) and whole[first] > max(whole[first + 1], 1.5 * width):
+            first += 1
+    # Skip what may be left of the outline, and look no further than a head is long.
+    part = slice(first + int(0.35 * width), first + int(3.5 * width))
+    reach = np.minimum(left[part] + shift, right[part] - shift)[whole[part] < 1.5 * half]
+    if not len(reach):
+        return None
+    wide = float(np.sort(reach)[-max(int(0.15 * width), 1) :][0]) * 2.0 / width
+    return float(np.clip((wide - 1.1) / 0.3, 0.0, 1.0))
+
+
 _MIN_HOLLOW, _MAX_HOLLOW = 12, 420  # px enclosed by a hollow arrowhead
 _HEAD_LENGTH, _HEAD_HALF = 11.0, 5.0
 

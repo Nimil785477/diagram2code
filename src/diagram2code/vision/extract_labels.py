@@ -16,10 +16,13 @@ from diagram2code.schema import Node
 from diagram2code.vision.patches import overlap
 from diagram2code.vision.preprocess import fine_ink
 
+Box = tuple[int, int, int, int]
+
 _LETTER_HEIGHT = 34  # px, a size Tesseract reads well
 _FEW_LETTERS = 1.3  # width next to height, up to which the writing can be a single letter
 _OPPOSITE = {"yes": "no", "true": "false", "y": "n", "ok": "not ok"}
 _OPPOSITE |= {no: yes for yes, no in _OPPOSITE.items()}
+_ANSWERS = {*_OPPOSITE, "si", "sí", "sim", "não", "nao", "ja", "nej", "oui", "non", "nein"}
 _NEARLY = {
     "yes": re.compile(r"[yv][eaocpr][scear5]|[yv]es|es|yes[a-z]"),
     "no": re.compile(r"n[oan0ce]|[mh]o|ino|non"),
@@ -192,6 +195,8 @@ def extract_edge_labels(
             if distance < (0.75 if ways_out[edge[0]] > 1 else 0.4) * side:
                 near.append((distance, word, edge))
 
+    near = _answers_first(near, ways_out, side)
+
     found: dict[tuple[int, int], str] = {}
     unsure: dict[tuple[int, int], tuple[str, tuple[int, int, int, int]]] = {}
     words: dict[tuple[int, int], tuple[int, int, int, int]] = {}
@@ -215,14 +220,14 @@ def extract_edge_labels(
             text = text if text in ("Y", "N") else ""
         text = _answer(text) if text and ways_out[edge[0]] > 1 else text
         # What is left of an arrow can look like a letter. A clear word a bit further away wins.
-        if ways_out[edge[0]] > 1 and len(text) <= 2 and text.lower() not in _OPPOSITE:
+        if ways_out[edge[0]] > 1 and len(text) <= 2 and text.lower() not in _ANSWERS:
             if text or ways_out[edge[0]] == 2:
                 known = unsure.get(edge)
                 if known is None or text and not known[0]:
                     unsure[edge] = (text, word)
         # One or two letters are a bit of the arrow, unless they are a No. So is a sign on it.
         elif text and (
-            len(text) > 2 or text.lower() in _OPPOSITE or distance > 2 and not text.isalpha()
+            len(text) > 2 or text.lower() in _ANSWERS or distance > 2 and not text.isalpha()
         ):
             found[edge] = text
             words[edge] = word
@@ -234,7 +239,7 @@ def extract_edge_labels(
         # Next to a clear Yes, a word that cannot be read on the only other way out is a No.
         others = [e for e in edges if e[0] == source and e[1] != target]
         known = found.get(others[0], "") if len(others) == 1 else ""
-        is_part = len(known) > 1 and len(text) == 1 or text.lower() not in _OPPOSITE
+        is_part = len(known) > 1 and len(text) == 1 or text.lower() not in _ANSWERS
         if known.lower() in _OPPOSITE and len(text) <= 2 and is_part:
             answer = _OPPOSITE[known.lower()]
             is_loud = known.isupper() and len(known) > 1
@@ -246,6 +251,22 @@ def extract_edge_labels(
     if places is not None:
         places.update({edge: words[edge] for edge in found})
     return found
+
+
+def _answers_first(
+    near: list[tuple[float, Box, tuple[int, int]]], ways_out: Counter[int], side: float
+) -> list[tuple[float, Box, tuple[int, int]]]:
+    """
+    Leave a word to the way out of a decision, if it is the nearest one there.
+
+    An arrow from elsewhere may end right at that word, on its way to the next step.
+    """
+    nearest: dict[tuple[int, int], tuple[float, Box]] = {}
+    for distance, word, edge in near:
+        if ways_out[edge[0]] > 1:
+            nearest[edge] = min(nearest.get(edge, (np.inf, word)), (distance, word))
+    kept = {word for distance, word in nearest.values() if distance < 0.3 * side}
+    return [n for n in near if n[1] not in kept or ways_out[n[2][0]] > 1]
 
 
 def _count_lines(crop: np.ndarray) -> int:
@@ -292,6 +313,8 @@ def read_words(gray: np.ndarray, side: float) -> str:
 
 def _answer(text: str) -> str:
     """Yes or No where the reading is only a letter off."""
+    if text.lower() in _ANSWERS:
+        return text
     for answer, near in _NEARLY.items():
         if near.fullmatch(text.lower()):
             return answer.capitalize() if text[0].isupper() else answer

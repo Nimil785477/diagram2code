@@ -60,6 +60,13 @@ def find_bars(gray: np.ndarray, boxes: list[Box], side: float) -> list[tuple[Box
     # Where arrows are as thick as that, it is a part of one.
     if lines:
         found = [(b, name) for b, name in found if min(b[2:]) > _THICKER * float(np.median(lines))]
+    # Cut off at the edge of the picture, an arrow cannot be told from a bar.
+    height, width = small.shape
+    found = [
+        ((x, y, w, h), name)
+        for (x, y, w, h), name in found
+        if min(x, y) > 2 and x + w < width - 2 and y + h < height - 2
+    ]
     thick = float(np.median(lines)) if lines else 0.0
     # An arrowhead at a step is about as large as a dot. Junctions keep a distance.
     ends = [*nodes, *(box for box, _ in found)]

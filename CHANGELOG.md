@@ -15,6 +15,15 @@
   longer read as steps or arrows, and rows of fine dots count as an arrow.
 - Two arrows that cross each keep their own line, so the words beside them go to the right one.
 - Arrows cut by a word when the arrowhead is small, thin or hollow. Where two thick arrows meet is no bar or dot.
+- Thick lines with small arrowheads, which were often read the wrong way round.
+- Solid symbols: the tip of a dark diamond, or the side of a dark box, is no longer taken for an arrowhead.
+- Symbols: subroutines with thin lines, solid symbols, stacked documents and preparation. Far fewer are named wrongly.
+- Loops that end right at a word, and arrows of which a word leaves only a short piece.
+- Logos, legends and the names of lanes are no longer read as steps. Small steps beside large diamonds, triangles
+  and steps that nearly touch are found.
+- A word where two arrows meet goes to the decision that it answers. More languages for Yes and No.
+- Two arrows back and forth between the same steps keep their own lines and words.
+- Printed charts of diamonds and ovals alone are no longer read as drawn by hand.
 - The website reads text as well as the installed app. It often missed Yes, No, Y and N.
 - Coloured charts: a step in a colour of its own is no longer taken for the words of an arrow, and a solid step
   with small words is no longer taken for a bar.

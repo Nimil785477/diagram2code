@@ -52,8 +52,12 @@ _SIGNS = {"=", "==", "!=", "+", "-", "*", "/", "%", "&", "<", ">", "<=", ">=", "
 _FORMULA = re.compile(
     r"([A-Za-z]\w{0,11})\s*(==|!=|<=|>=|[=<>≤≥])\s*(-?\w+(?:\s*[-+*/%†]\s*\w+|[\]|])?)"
 )
+_MARK = 0.4  # size of a mark that is no step next to that of a step, at most
+_LEGEND = re.compile(r"(legend\w*|leyenda|key|notes?|nota)\s*(:|\n|$)", re.IGNORECASE)
 _BORDER = 30  # levels between the page and the border of a frame, at least
 _DOTTED = 90  # tone of a line through a row of fine dots
+# Symbols without words, or with corners that the space around words does not have.
+_NEVER_WORDS = {"bar", "dot", "parallel", "circle", "sum", "or", "extract", "merge", "sort"}
 _STEP_SIZE = 0.8  # width and height of a step next to the others, at least. Words take less
 MOST_CODE = 400_000  # characters. Longer text is not a flowchart
 
@@ -137,6 +141,11 @@ def detect(image: bytes) -> dict[str, Any]:
     routes |= {pair: {"omitted": True} for pair in skips}
     continued = _continued(looks, edges, labels)
     routes |= {pair: {"continued": True} for pair in continued}
+    linked = {i for edge in [*edges, *skips, *continued] for i in edge}
+    extra = set() if is_paper(gray) else _decoration(nodes, linked, labels)
+    nodes = [node for node in nodes if node.id not in extra]
+    for frame in context.frames:
+        frame.steps = [i for i in frame.steps if i not in extra]
     for node in nodes:
         look = looks[node.id]
         if look["shape"] in ("bar", "dot"):  # solid, so its inside is what is drawn
@@ -197,6 +206,33 @@ def _apart(
     return nodes, find_patches(plain, [node.bbox for node in nodes])
 
 
+def _decoration(nodes: list[Node], linked: set[int], labels: dict[int, str]) -> set[int]:
+    """
+    Boxes without any arrow that are no steps, in a chart where most boxes have one.
+
+    Those are small marks without words, such as a logo, the headings of lanes, which touch each
+    other in a row, and a legend.
+    """
+    if len(linked) < max(2, 0.4 * len(nodes)):
+        return set()
+    usual = float(np.median([node.bbox[2] * node.bbox[3] for node in nodes if node.id in linked]))
+    alone = [node for node in nodes if node.id not in linked]
+    extra = set()
+    for node in alone:
+        words = labels.get(node.id, "")
+        if not words and node.bbox[2] * node.bbox[3] < _MARK * usual:
+            extra.add(node.id)
+        elif _LEGEND.match(words):
+            extra.add(node.id)
+        for other in alone:
+            (x, y, w, h), (x1, y1, w1, h1) = node.bbox, other.bbox
+            in_row = abs(y - y1) < 5 and abs(h - h1) < 6 and 0 <= abs(x - x1) - min(w, w1) < 8
+            in_column = abs(x - x1) < 5 and abs(w - w1) < 6 and 0 <= abs(y - y1) - min(h, h1) < 8
+            if other is not node and (in_row or in_column):
+                extra |= {node.id, other.id}
+    return extra
+
+
 def _with_words(
     bgr: np.ndarray,
     gray: np.ndarray,
@@ -240,7 +276,7 @@ def _with_words(
         for n, shape in zip(
             everything, read_shapes(gray, [n.bbox for n in everything]), strict=True
         )
-        if shape in ("bar", "dot", "parallel", "circle", "sum", "or")
+        if shape in _NEVER_WORDS
     }
     boxes = {n.id: n.bbox for n in everything}
     words = find_word_boxes(boxes, fills, joined, edges, marks)

@@ -9,7 +9,6 @@ arrowhead? They use node boxes and pixels only, never reference edges.
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,7 @@ from diagram2code.vision.dashes import join_dashed_connectors
 from diagram2code.vision.preprocess import fine_ink, is_paper, page_lines, read_image, to_gray
 
 from .arrowhead import depth_inside, fill_hollow_heads, head_score, sample
-from .connector_trace import BOTH_ENDS, FAINT_HEAD, ConnectorTracer
+from .connector_trace import BOTH_ENDS, FAINT_HEAD, PORT_MARGIN, ConnectorTracer, ThickLines
 
 IMAGE_FEATURE_NAMES = [
     "line_ink",
@@ -33,6 +32,10 @@ _BOX_MARGIN = 5.0  # px around a box border that belongs to the box, not to the 
 _LINE_HALF_WIDTH = 2  # px tolerance either side of the straight centre line
 _NODE_SIDE = 62.0  # px, short side of a typical node once an image is at reading size
 _LINE_WIDTH = 2.6  # px, and the width of its lines
+_THICK = 1.6  # times that width, from where a line hides most of its arrowhead
+_CLEAR = 0.9  # typical clearness of arrowheads, from which they need no such closer look
+_CLEARER = 0.05  # how much better one model tells the ends of lines apart, to change to it
+_FINE_WIDTH = 8.0  # px, width of such a line at the size its arrowheads are read
 _LEAST_WIDTH = 0.7  # px, width of a line below which its arrowhead cannot be made out
 _MAX_ENLARGE = 3.0
 _RULED = 0.98  # inked part of a row of pixels along the side of a box drawn by a program
@@ -70,34 +73,42 @@ def _clear_marks(ink: np.ndarray, boxes: list[tuple[float, float, float, float]]
             ink[rows, columns] = False
 
 
-def _dark_nodes(gray: np.ndarray, nodes: list[dict[str, Any]]) -> set[str]:
-    """The ids of the nodes with a fill as dark as a line."""
-    height, width = gray.shape
-    dark = set()
-    for node in nodes:
-        x, y, w, h = (int(v) for v in _box(node))
-        inside = gray[max(y, 0) : min(y + h, height), max(x, 0) : min(x + w, width)]
-        if inside.size and np.median(inside) < _DARK:
-            dark.add(str(node["id"]))
-    return dark
-
-
 def _clear_solid(ink: np.ndarray, boxes: list[tuple[float, float, float, float]]) -> None:
     """The same for filled dark boxes of any shape: only their outline stays, in place."""
     for x, y, w, h in boxes:
-        top, left = max(int(y) - 1, 0), max(int(x) - 1, 0)
-        part = ink[top : int(y + h) + 2, left : int(x + w) + 2]
-        if not part.size or min(part.shape) < 6 * _RIM_LEFT:
+        x0, y0, x1, y1 = max(int(x), 0), max(int(y), 0), int(x + w) + 1, int(y + h) + 1
+        inner = ink[y0:y1, x0:x1]
+        if min(inner.shape) < 6 * _RIM_LEFT:
             continue
-        contours, _ = cv2.findContours(
-            part.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        # The points of a diamond can lie outside of what was found of it.
+        sides = (inner[:, 2], inner[2], inner[:, -3], inner[-3])
+        left, top, right, bottom = (
+            int(0.08 * long) if side.mean() < 0.5 else 1
+            for side, long in zip(sides, (w, h, w, h), strict=True)
         )
-        shape = np.zeros((part.shape[0] + 2, part.shape[1] + 2), np.uint8)
-        cv2.drawContours(shape, contours, -1, 1, cv2.FILLED, offset=(1, 1))
-        depth = cv2.distanceTransform(shape, cv2.DIST_L2, 3)[1:-1, 1:-1]
+        part = ink[max(y0 - top, 0) : y1 + bottom, max(x0 - left, 0) : x1 + right]
+        # Pale lines inside a symbol do not cut it up.
+        solid = cv2.morphologyEx(
+            cv2.copyMakeBorder(part.astype(np.uint8), 8, 8, 8, 8, cv2.BORDER_CONSTANT),
+            cv2.MORPH_CLOSE,
+            np.ones((5, 5), np.uint8),
+        )
+        contours, _ = cv2.findContours(solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        shape = cv2.drawContours(np.zeros_like(solid), contours, -1, 1, cv2.FILLED)
+        depth = cv2.distanceTransform(shape, cv2.DIST_L2, 3)[8:-8, 8:-8]
         below = (depth > _RIM_LEFT + 1) & (depth <= _RIM_LEFT + 3)
         if below.any() and part[below].mean() > _SOLID:
             part[depth > _RIM_LEFT] = False
+        # A hollow symbol can still have a side that is as thick as an arrowhead is long.
+        thick = cv2.distanceTransform(
+            cv2.copyMakeBorder(inner.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT),
+            cv2.DIST_L2,
+            3,
+        )[1:-1, 1:-1]
+        _, cores, sizes, _ = cv2.connectedComponentsWithStats((thick > _RIM_LEFT).astype(np.uint8))
+        long = (sizes[:, 2] > 0.5 * w) | (sizes[:, 3] > 0.5 * h)
+        long[0] = False
+        inner[long[cores]] = False
 
 
 def _box(node: dict[str, Any]) -> tuple[float, float, float, float]:
@@ -188,7 +199,6 @@ def extract_image_features(
     ]
 
 
-_DARK = 128  # brightness below which a fill is as dark as a line
 _RIM_LEFT = 3  # px of a solid dark box that stay as its outline
 _SOLID = 0.8  # part of the space right below the outline that is ink in a filled box
 _STRAIGHT_INK = 0.9  # line ink needed before a pair counts as joined by a straight arrow
@@ -200,13 +210,13 @@ def image_features_by_pair(
     *,
     by_hand: bool = False,
     paper: bool = False,
-    dark: Collection[str] = (),
+    thick: ThickLines | None = None,
 ) -> dict[tuple[str, str], list[float]]:
     """Image features for every ordered pair, in IMAGE_FEATURE_NAMES order.
 
     Straight arrows are read directly. Ink that no straight arrow explains is then traced, so
     a pair joined by a bent connector gets the values an equivalent straight arrow would get.
-    Pairs with nothing drawn between them are all zeros. `dark` are the ids of filled dark nodes.
+    Pairs with nothing drawn between them are all zeros.
     """
     ids = [str(node["id"]) for node in nodes]
     if len(set(ids)) != len(ids):
@@ -219,7 +229,8 @@ def image_features_by_pair(
     ink &= ~page_lines(ink, boxes)
     join_dashed_connectors(ink, boxes)
     _clear_marks(ink, boxes)
-    _clear_solid(ink, [_box(node) for node in nodes if str(node["id"]) in dark])
+    if not paper:
+        _clear_solid(ink, boxes)
     fill_hollow_heads(ink, boxes)
     straight = [
         (a, b)
@@ -227,6 +238,14 @@ def image_features_by_pair(
         if _line_ink(ink, nodes[a], nodes[b], nodes) >= _STRAIGHT_INK
     ]
     tracer = ConnectorTracer(ink, boxes, by_hand=by_hand)
+    if by_hand and not paper:  # nothing but diamonds and ovals looks drawn by hand as well
+        printed = ConnectorTracer(ink, boxes)
+        if printed.unlikeness() > tracer.unlikeness() + _CLEARER:
+            tracer, by_hand = printed, False
+    if thick is not None and tracer.clearness() < _CLEAR:
+        tracer = ConnectorTracer(ink, boxes, by_hand=by_hand, thick=thick)
+    else:
+        thick = None
     # On photos faint heads are the rule, so there the clearest end counts instead.
     no_heads = not paper and tracer.read_flow()
     links, spurious = tracer.links(straight)
@@ -235,7 +254,7 @@ def image_features_by_pair(
         line, at_b, at_a = extract_image_features(ink, nodes[a], nodes[b], nodes, by_hand=by_hand)
         # Also read where the line really meets the boxes, and trust the clearer reading.
         read_b, read_a = (tracer.flow_between if no_heads else tracer.heads_between)(a, b)
-        if no_heads or abs(read_b - read_a) > abs(at_b - at_a):
+        if no_heads or thick or abs(read_b - read_a) > abs(at_b - at_a):
             at_b, at_a = read_b, read_a
         clearest = max(at_a, at_b)
         if clearest >= FAINT_HEAD:
@@ -254,7 +273,33 @@ def image_features_by_pair(
         features[(ids[a], ids[b])] = [1.0, head, back]
         if (b, a) not in links:
             features[(ids[b], ids[a])] = [1.0, 0.0, head]
+    for a, b in combinations(range(count), 2) if not paper and not by_hand else ():
+        if _stub_between(ink, boxes[a], boxes[b]):
+            at_b, at_a = tracer.order(a, b)
+            features[(ids[a], ids[b])] = [1.0, at_b, at_a]
+            features[(ids[b], ids[a])] = [1.0, at_a, at_b]
     return features
+
+
+def _stub_between(ink: np.ndarray, a: tuple[float, ...], b: tuple[float, ...]) -> bool:
+    """True if a line without an arrowhead joins two boxes that nearly touch."""
+    for k in (0, 1):  # side by side, or one above the other
+        first, second = sorted((a, b), key=lambda box: box[k])
+        start, end = first[k] + first[k + 2], second[k]
+        low = max(a[1 - k], b[1 - k])
+        high = min(a[1 - k] + a[3 - k], b[1 - k] + b[3 - k])
+        if not 3 < end - start <= 2 * PORT_MARGIN + 6 or high - low < 0.5 * min(a[3 - k], b[3 - k]):
+            continue
+        space = ink if k == 1 else ink.T
+        space = space[int(start) - 1 : int(np.ceil(end)) + 2, int(low) : int(high) + 1]
+        runs = np.flatnonzero(np.diff(np.concatenate([[0], space.all(axis=0), [0]]).astype(int)))
+        middle = [(p + q) / 2 / space.shape[1] for p, q in zip(runs[::2], runs[1::2], strict=True)]
+        if len(middle) == 1 and abs(middle[0] - 0.5) < 0.2:
+            wide = runs[1] - runs[0]
+            around = space[4:-5, max(runs[0] - 6, 0) : runs[1] + 6].sum(axis=1)
+            has_head = around.size > 0 and around.max() > wide + 3
+            return 1 < wide < 0.25 * space.shape[1] and not has_head
+    return False
 
 
 def read_connectors(
@@ -264,9 +309,9 @@ def read_connectors(
     if not nodes:
         return {}
     paper = is_paper(gray)
-    dark = set() if paper else _dark_nodes(gray, nodes)
+    thick = None if paper else _thick_lines(gray, nodes)
     ink, nodes, by_hand = _at_usual_size(gray, nodes, paper)
-    return image_features_by_pair(ink, nodes, by_hand=by_hand, paper=paper, dark=dark)
+    return image_features_by_pair(ink, nodes, by_hand=by_hand, paper=paper, thick=thick)
 
 
 def read_line_ends(
@@ -277,13 +322,14 @@ def read_line_ends(
 
     The features above compare the ends of one line. Here a line without any head shows as one.
     """
-    dark = _dark_nodes(gray, nodes)
-    ink, nodes, by_hand = _at_usual_size(gray, nodes, is_paper(gray))
+    paper = is_paper(gray)
+    ink, nodes, by_hand = _at_usual_size(gray, nodes, paper)
     boxes = [_box(node) for node in nodes]
     ink = ink & ~page_lines(ink, boxes)
     join_dashed_connectors(ink, boxes)
     _clear_marks(ink, boxes)
-    _clear_solid(ink, [_box(node) for node in nodes if str(node["id"]) in dark])
+    if not paper:
+        _clear_solid(ink, boxes)
     fill_hollow_heads(ink, boxes)
     ends: dict[tuple[str, str], tuple[float, float]] = {}
     lines: dict[int, dict[int, float]] = {}
@@ -310,6 +356,23 @@ def _at_usual_size(
     return ink, nodes, paper or drawn_by_hand(ink, nodes)
 
 
+def _thick_lines(gray: np.ndarray, nodes: list[dict[str, Any]]) -> ThickLines | None:
+    """The strokes at a larger size, if the lines are too thick to see their arrowheads."""
+    side = float(np.median([min(_box(node)[2:]) for node in nodes]))
+    width = _line_thickness(gray, nodes)
+    if width * min(_NODE_SIDE / max(side, 1.0), _MAX_ENLARGE) <= _THICK * _LINE_WIDTH:
+        return None
+    zoom = _FINE_WIDTH / width
+    smooth = cv2.INTER_AREA if zoom < 1.0 else cv2.INTER_CUBIC
+    fine = cv2.resize(gray, None, fx=zoom, fy=zoom, interpolation=smooth)
+    ink = fine_ink(fine)
+    # A large dark arrowhead shows as an outline there.
+    _, holes, sizes, _ = cv2.connectedComponentsWithStats((~ink).astype(np.uint8), connectivity=4)
+    small = sizes[:, cv2.CC_STAT_AREA] < (3 * _FINE_WIDTH) ** 2
+    small[0] = False
+    return ThickLines(ink | small[holes], zoom / reading_scale(gray, nodes), _FINE_WIDTH)
+
+
 def drawn_by_hand(ink: np.ndarray, nodes: list[dict[str, Any]]) -> bool:
     """True if no node is a rectangle with four perfectly straight sides."""
     return not any(_is_ruled(ink, _box(node)) for node in nodes)
@@ -331,7 +394,7 @@ def reading_scale(gray: np.ndarray, nodes: list[dict[str, Any]]) -> float:
     side = float(np.median([min(_box(node)[2:]) for node in nodes]))
     scale = min(_NODE_SIDE / max(side, 1.0), _MAX_ENLARGE)
     thickness = _line_thickness(gray, nodes) * scale
-    if thickness > 1.6 * _LINE_WIDTH:  # a thick line would look like one long arrowhead
+    if thickness > _THICK * _LINE_WIDTH:  # a thick line would look like one long arrowhead
         scale *= _LINE_WIDTH / thickness
     elif scale < 1.0 and 0.0 < thickness < _LEAST_WIDTH and not is_paper(gray):
         # Boxes with a lot of text are large next to their arrows, which must not fade away.
