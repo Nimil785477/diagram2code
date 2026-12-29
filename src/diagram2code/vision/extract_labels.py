@@ -6,13 +6,14 @@ import os
 import re
 import shutil
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from diagram2code.schema import Node
+from diagram2code.vision.patches import overlap
 from diagram2code.vision.preprocess import fine_ink
 
 _LETTER_HEIGHT = 34  # px, a size Tesseract reads well
@@ -151,13 +152,15 @@ def extract_edge_labels(
     edges: list[tuple[int, int]],
     trails: dict[tuple[int, int], np.ndarray] | None = None,
     places: dict[tuple[int, int], tuple[int, int, int, int]] | None = None,
+    patches: Sequence[tuple[int, int, int, int]] = (),
 ) -> dict[tuple[int, int], str]:
     """
     Text and signs beside arrows, such as Yes, 3 days or >= 10: {(source, target): text}.
 
     `gray` has dark strokes on a light background. `trails` are points along the arrows, where
     known. The arrows are taken out of the picture first, because text often touches them.
-    `places` is filled with the box of every text that is found.
+    `places` is filled with the box of every text that is found. `patches` are pale rectangles
+    with words that lie on arrows, cleared by `words_on_patches`.
     Returns {} if OCR is not available.
     """
     if not edges:
@@ -171,10 +174,18 @@ def extract_edge_labels(
         straight = _straight_path(boxes[edge[0]], boxes[edge[1]])
         ways[edge] = straight if known is None else known
     if trails:
-        gray = _without_lines(gray, trails.values(), 0.45 * side)
+        gray = _without_lines(gray, trails.values(), 0.45 * side, patches)
 
     near = []
+    for x, y, w, h in patches:
+        for edge, path in ways.items():
+            if _gap(path, (x, y, w, h)) == 0:
+                # Below zero, so before all other words, and the arrow through its middle first
+                off = float(np.hypot(*(path - (x + w / 2, y + h / 2)).T).min())
+                near.append((off / (off + side) - 1, (x, y, w, h), edge))
     for word in _loose_words(gray, list(boxes.values()), side):
+        if any(overlap(word, patch) for patch in patches):
+            continue
         for edge, path in ways.items():
             distance = _gap(path, word)
             # Beside a decision text belongs to an arrow. Elsewhere it may be a remark.
@@ -198,7 +209,7 @@ def extract_edge_labels(
         if text is None:
             return {}
         used.add(word)
-        text = _arrow_text(text)
+        text = _arrow_text(text, 80 if distance < 0 else 48)
         if not text and ways_out[edge[0]] == 2 and _LETTER[0] * h < w < _LETTER[1] * h:
             text = _arrow_text(_read(crop, "--psm 10") or "")  # a lone Y or N
             text = text if text in ("Y", "N") else ""
@@ -287,20 +298,25 @@ def _answer(text: str) -> str:
     return text
 
 
-def _arrow_text(text: str) -> str:
+def _arrow_text(text: str, most: int = 48) -> str:
     """What was read beside an arrow, or nothing if it is only stray marks."""
     text = " ".join(text.split()).strip("|_—~*'\"`“”‘’.,:;/\\ ")
     if text in {"+", "=", "<", ">", "?", "!", "%", "#", "&"}:
         return text
     text = re.sub(r"[\s<>=-]+$", "", text)  # what is left of an arrowhead behind the word
     text = text.strip("-") if not text[:2].strip("-").isdigit() else text.rstrip("-")
-    if not any(c.isalnum() for c in text) or len(text) > 48:
+    if not any(c.isalnum() for c in text) or len(text) > most:
         return ""
     letters = sum(c.isalnum() or c in "<>=!+%?&" for c in text)
     return text if letters >= 0.6 * len(text.replace(" ", "")) else ""
 
 
-def _without_lines(gray: np.ndarray, trails: Iterable[np.ndarray], reach: float) -> np.ndarray:
+def _without_lines(
+    gray: np.ndarray,
+    trails: Iterable[np.ndarray],
+    reach: float,
+    patches: Iterable[tuple[int, int, int, int]] = (),
+) -> np.ndarray:
     """
     The picture with arrows painted over in the colour of the page around them.
 
@@ -340,6 +356,8 @@ def _without_lines(gray: np.ndarray, trails: Iterable[np.ndarray], reach: float)
         mine = np.isin(strokes[window], np.setdiff1d(strokes[at], [0])).astype(np.uint8)
         lines[window] |= cv2.dilate(mine, np.ones((3, 3), np.uint8))
     lines[letters] = 0
+    for x, y, w, h in patches:
+        lines[y : y + h, x : x + w] = 0
     # Wider than an arrowhead, or the middle of a large one would stay.
     room = max(15, round(0.7 * reach)) | 1
     page = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((room, room), np.uint8))

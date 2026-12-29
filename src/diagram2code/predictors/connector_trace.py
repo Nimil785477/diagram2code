@@ -12,6 +12,7 @@ Uses node boxes and pixels only, never reference edges.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 import cv2
@@ -30,6 +31,8 @@ _ALIKE = 5.0  # times one end of a line is clearer than the other, where there m
 _UNSEEN = 0.02  # the same for a single line in a chart where others have arrowheads
 _TIE = 2.0  # contrast of the two ends of a short line that says nothing
 _CLEAR_HEAD = 0.75  # and where three or more lines meet
+_SURE_HEAD = 0.8  # for one line in a chart that seems to have no arrowheads
+_LONE_HEAD = 0.05  # where only one end of such lines looks like an arrowhead at all
 FAINT_HEAD = 0.005  # below this no end of a connector looks like an arrowhead
 
 _PEN_LIFT = 7  # px between a line and its arrowhead, or two parts of a line, drawn by hand
@@ -38,8 +41,10 @@ _WING_AREA = 40  # px of ink in one wing, at most
 _MIN_INK = 24  # px of ink in such a line, at least
 _MIN_CONNECTOR = 14  # px, shortest line that can join two boxes without touching them
 _MIN_REACH, _MAX_REACH = 14.0, 26.0  # px a connector may stop short of a box
+_MIN_THIN = 12  # px, length of a thin line that is more than a wing
+_SOME_HEAD = 0.12  # clearness of a small arrowhead where the other end has none
 _MIN_HALF = 9.0  # px, shortest visible part of a connector that its label interrupts
-_MAX_GAP = 60.0  # px a label may hide
+_MAX_GAP = 72.0  # px a label may hide
 _WORD_SPACE = 8  # px between a word on a line and what is left of the line, at most
 _LETTER, _LETTER_SPACE = (5, 30), 9  # px, height of a letter and width of a space
 _CUT_SHARE = 0.6  # how clear a head is at the start of a line cut by a word, at most
@@ -87,13 +92,33 @@ def _rotate(v: np.ndarray, angle: float) -> np.ndarray:
     return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
 
 
+def _far_end(line: np.ndarray, start: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The point of a line that is the longest way from another one, and how the line gets there."""
+    ys, xs = np.nonzero(line)
+    first = int(np.hypot(xs - start[0], ys - start[1]).argmin())
+    left = np.pad(line, 1).astype(np.uint8)
+    wave = np.zeros_like(left)
+    wave[ys[first] + 1, xs[first] + 1] = 1
+    kernel = np.ones((3, 3), np.uint8)
+    waves = []
+    while wave.any():
+        ys, xs = np.nonzero(wave)
+        waves.append(np.array([xs.mean() - 1.0, ys.mean() - 1.0]))
+        left[wave > 0] = 0
+        wave = cv2.dilate(wave, kernel) & left
+    course = waves[-1] - waves[max(len(waves) - 11, 0)]
+    return waves[-1], course / max(float(np.hypot(*course)), 1e-9)
+
+
 class ConnectorTracer:
     def __init__(
         self, ink: np.ndarray, boxes: list[Box], *, read_heads: bool = True, by_hand: bool = False
     ) -> None:
         self._read_heads = read_heads
         self.no_heads = False  # set by `read_flow`
+        self._cut: set[tuple[int, int]] = set()  # set by `links`
         self._axis = 1  # 1 for a chart that runs down, 0 for one that runs to the right
+        self._way = 1.0  # -1 for one that runs up, or to the left
         self._by_hand = by_hand
         self._steps = 0
         self._boxes = boxes
@@ -272,14 +297,18 @@ class ConnectorTracer:
         self.no_heads = bool(clear) and self._looks_headless(joins, float(np.median(clear)))
         if not self.no_heads:
             # Lines whose arrowhead cannot be made out, in a chart where the others have one.
+            if not joins:
+                return False
+            self._axis = self._usual_axis(joins)
+            self._way = self._usual_way(joins)
             joins = [m for m, best in zip(joins, clear, strict=True) if self._is_unclear(m, best)]
             if self._by_hand or not joins:
                 return False
         middles = np.array([_center(box) for box in self._boxes])
-        touched = [
-            _outward(self._boxes[self.ports[i].box], self.ports[i].point) for m in joins for i in m
-        ]
-        self._axis = axis = int(np.mean([side[1] != 0.0 for side in touched]) >= 0.5)
+        self._axis = axis = self._usual_axis(joins)
+        self._way = self._usual_way(members.values()) if not self.no_heads else 1.0
+        middles = middles * self._way
+        plain = sum(self._is_plain(m) for m in joins) if self.no_heads else 0
         for m in joins:
             enters = {}
             for i in m:
@@ -299,8 +328,9 @@ class ConnectorTracer:
                     ):
                         order = [(o[1], o[0], o[2]) for o in order]
                     enters.update({o[2]: o != min(order) for o in order})
-            for i in free:
-                enters.setdefault(i, True)
+            top = max(self.ports[i].head for i in m)
+            for i in free:  # where others end, one that looks nothing like a head leads there
+                enters.setdefault(i, self.no_heads or self.ports[i].head >= 0.5 * top)
             if len(set(enters.values())) == 1:  # two feet or two tops: the first one starts
                 # Of two diamonds it is the one that has fewer other ways out.
                 first = min(
@@ -311,9 +341,29 @@ class ConnectorTracer:
                     ),
                 )
                 enters = {i: i != first for i in m}
+            if plain > 1 and self._is_plain(m):  # hardly any heads, but this is one
+                enters = {i: self.ports[i].head >= _SURE_HEAD for i in m}
             for i, goes_in in enters.items():
                 self.ports[i] = replace(self.ports[i], head=float(goes_in))
         return self.no_heads
+
+    def _usual_axis(self, lines: list[list[int]]) -> int:
+        touched = [
+            _outward(self._boxes[self.ports[i].box], self.ports[i].point) for m in lines for i in m
+        ]
+        return int(np.mean([side[1] != 0.0 for side in touched]) >= 0.5)
+
+    def _usual_way(self, lines: Iterable[list[int]]) -> float:
+        """-1.0 if most arrows with a clear head run up, or to the left. Otherwise 1.0."""
+        ways = []
+        for m in lines:
+            if len(m) != 2 or self._contrast(m) < _ALIKE:
+                continue
+            tail, head = sorted((self.ports[i] for i in m), key=lambda port: port.head)
+            along = (_center(self._boxes[head.box]) - _center(self._boxes[tail.box]))[self._axis]
+            if head.head >= NO_HEAD and abs(along) > 8.0:
+                ways.append(along > 0)
+        return -1.0 if len(ways) >= 3 and np.mean(ways) < 0.3 else 1.0
 
     def _ways_out(self, box: int) -> int:
         """Lines that leave a diamond, 0 for other boxes."""
@@ -324,7 +374,7 @@ class ConnectorTracer:
 
     def _enters(self, port: Port) -> bool | None:
         """True if a line enters a box here, False if it leaves, None if both are likely."""
-        side = _outward(self._boxes[port.box], port.point)[self._axis]
+        side = self._way * _outward(self._boxes[port.box], port.point)[self._axis]
         if side != 0.0:
             return bool(side < 0)
         return False if self._is_diamond(self._boxes[port.box]) else None
@@ -381,9 +431,21 @@ class ConnectorTracer:
             best[port.box] = max(best.get(port.box, 1e-3), port.head)
         return max(best.values()) / min(best.values())
 
+    def _is_plain(self, members: list[int]) -> bool:
+        """True if one end of a line is an arrowhead beyond doubt and the other is not."""
+        heads = sorted(self.ports[i].head for i in members)
+        return len(members) == 2 and heads[1] >= _SURE_HEAD and heads[0] <= 1.0 - _SURE_HEAD
+
     def _is_unclear(self, members: list[int], clearest: float) -> bool:
         """True if the arrowhead of one connector cannot be made out."""
-        if len({self.ports[i].box for i in members}) > 2:
+        boxes = {self.ports[i].box for i in members}
+        if len(boxes) > 2:
+            ends = [[self.ports[i].head for i in members if self.ports[i].box == b] for b in boxes]
+            best = sorted(max(heads) for heads in ends)
+            first = self.ports[max(members, key=lambda i: self.ports[i].head)]
+            is_alone = best[-1] >= _LONE_HEAD and best[-1] >= _ALIKE * best[-2]
+            if is_alone and self._enters(first) is not False:
+                return False  # small, but no other end has one
             return clearest < _CLEAR_HEAD  # lines that meet just before a box leave no room for it
         return clearest < _UNSEEN or clearest < NO_HEAD and self._contrast(members) < _TIE
 
@@ -397,7 +459,7 @@ class ConnectorTracer:
         if (ends[b], ends[a]) in _STARTS:
             return 0.0, 1.0
         first, second = _center(self._boxes[a]), _center(self._boxes[b])
-        along = second - first
+        along = self._way * (second - first)
         ahead = along[self._axis] if abs(along[self._axis]) > 8.0 else along[1 - self._axis]
         return (1.0, 0.0) if ahead >= 0 else (0.0, 1.0)
 
@@ -436,8 +498,14 @@ class ConnectorTracer:
         found: dict[tuple[int, int], float] = {}
         spurious: set[tuple[int, int]] = set()
 
-        for members in by_component.values():
+        roles: dict[int, tuple[list[int], list[int]]] = {}  # ports with and without a head
+        for component, members in by_component.items():
+            if len(members) == 2 and self._is_letter(component, members):
+                continue
             if explained.issuperset(members):
+                best = max(self.ports[i].head for i in members)
+                heads = [i for i in members if self.ports[i].head == best]
+                roles[component] = heads, [i for i in members if i not in heads]
                 continue
             # A connector has an arrowhead somewhere. If none is clear, the clearest end counts.
             clearest = max(self.ports[i].head for i in members)
@@ -453,6 +521,8 @@ class ConnectorTracer:
                 needed = max(high if high - middle > middle - low else middle, HEAD_SHARE)
             heads = [i for i in members if share[i] >= needed]
             tails = [i for i in members if i not in heads]
+            if len(ends_at) > 1:
+                roles[component] = heads, tails
             if len(members) == 2 and len(heads) == 2:
                 pairs = {(heads[0], heads[1]), (heads[1], heads[0])}
             elif len(heads) == 1 or len(tails) == 1:
@@ -480,17 +550,22 @@ class ConnectorTracer:
                     spurious.add((a, b))
 
         around_words = {} if self._by_hand else self._around_words(by_component)
-        for (tail, head), clear in (around_words | self._interrupted(by_component)).items():
+        cut = around_words | self._interrupted(by_component, roles)
+        self._cut = set(cut)
+        for (tail, head), clear in cut.items():
             found.setdefault((tail, head), clear)
         return found, spurious
 
-    def has_second_line(self, a: int, b: int, straight_pairs: list[tuple[int, int]]) -> bool:
+    def has_second_line(self, a: int, b: int) -> bool:
         """
         True if another line than the straight arrow spans the gap between two boxes.
 
         Text beside an arrow can touch both boxes at small distances, but is shorter than the gap.
+        The second line may end on another arrow that leads to the same box.
         """
-        explained = self.explained_ports(straight_pairs)
+        if (a, b) in self._cut:  # a line with a gap for its words
+            return True
+        explained = self._ports_between(a, b)
         ends: dict[int, set[int]] = {}
         for i, port in enumerate(self.ports):
             if i not in explained and port.box in (a, b):
@@ -506,6 +581,20 @@ class ConnectorTracer:
             ):
                 return True
         return False
+
+    def _is_letter(self, component: int, members: list[int]) -> bool:
+        """True for a small mark that two boxes seem to touch, but not at its ends."""
+        _, _, w, h = self._bounds[component]
+        a, b = (self.ports[i].point for i in members)
+        one, two = (self._boxes[self.ports[i].box] for i in members)
+        shared = (
+            (min(one[k] + one[k + 2], two[k] + two[k + 2]) - max(one[k], two[k]))
+            / min(one[k + 2], two[k + 2])
+            for k in (0, 1)
+        )
+        if max(shared) > 0.5:
+            return False  # they face each other, so the line between them may be as short
+        return 10 < max(w, h) <= _LETTER[1] and float(np.hypot(*(a - b))) < 0.75 * max(w, h)
 
     def _around_words(self, by_component: dict[int, list[int]]) -> dict[tuple[int, int], float]:
         """Connectors cut in two by a word on them, however short what is left of them is."""
@@ -537,25 +626,28 @@ class ConnectorTracer:
                 found[(first.box, second.box)] = 1.0
         return found
 
-    def _interrupted(self, by_component: dict[int, list[int]]) -> dict[tuple[int, int], float]:
+    def _interrupted(
+        self, by_component: dict[int, list[int]], roles: dict[int, tuple[list[int], list[int]]]
+    ) -> dict[tuple[int, int], float]:
         """Connectors cut in two by their own label: one half leaves a box, one reaches a box."""
         halves = []
         for component, members in by_component.items():
             # The wings of an open arrowhead may count as line ends too.
             one_end = len({self.ports[i].box for i in members}) == 1
-            if not one_end or self._areas[component] < _WING_AREA:
+            x, y, w, h = (int(v) for v in self._bounds[component])
+            is_wing = self._areas[component] < _WING_AREA and max(w, h) < _MIN_THIN
+            if not one_end or is_wing:
                 continue
             port = self.ports[max(members, key=lambda i: self.ports[i].head)]
-            x, y, w, h = (int(v) for v in self._bounds[component])
-            ys, xs = np.nonzero(self._labels[y : y + h, x : x + w] == component)
-            pixels = np.stack([xs + x, ys + y], axis=1).astype(float)
-            away = np.hypot(*(pixels - port.point).T)
-            end = pixels[away >= away.max() - 1.5].mean(axis=0)
-            near = pixels[(np.hypot(*(pixels - end).T) > 5) & (np.hypot(*(pixels - end).T) < 16)]
-            if away.max() < _MIN_HALF or not len(near):
-                continue
-            course = end - near.mean(axis=0)
-            halves.append((port, end, course / max(float(np.hypot(*course)), 1e-9)))
+            mask = self._labels[y : y + h, x : x + w] == component
+            end, course = _far_end(mask, port.point - [x, y])
+            ends = [(end, course)]
+            if port.head < 0.5:  # it may fork, as where Yes and No leave a decision together
+                ends.append(_far_end(mask, end))
+            for end, course in ends:
+                end = end + [x, y]
+                if float(np.hypot(*(end - port.point))) >= _MIN_HALF:
+                    halves.append((port, end, course))
 
         options = []
         for i, (first, end, course) in enumerate(halves):
@@ -564,21 +656,62 @@ class ConnectorTracer:
                 length = float(np.hypot(*gap))
                 if first.box == second.box or not 1.0 < length <= _MAX_GAP:
                     continue
-                if self.no_heads:
-                    if (self._enters(first), self._enters(second)) not in _STARTS:
-                        continue
-                elif second.head < 0.5 or first.head > HEAD_SHARE * second.head:
-                    continue
                 # Both halves must point into the gap.
-                if min(course @ gap, -(back @ gap)) > 0.6 * length:
-                    options.append((length, i, j))
+                straight = min(course @ gap, -(back @ gap)) / length
+                if straight <= 0.6:
+                    continue
+                flow = (self._enters(first), self._enters(second))
+                later = 0.0
+                if self.no_heads:
+                    if flow not in _STARTS:
+                        continue
+                elif first.head > HEAD_SHARE * second.head or second.head < _SOME_HEAD:
+                    # Both ends look alike, so only what lies on one line and runs on counts.
+                    if flow != (False, True) or straight < 0.9 or first.head > 0.7:
+                        continue
+                    later = _MAX_GAP
+                elif second.head < 0.5:
+                    later = _MAX_GAP
+                options.append((later + length, i, j))
         joined: dict[tuple[int, int], float] = {}
         used: set[int] = set()
         for _, i, j in sorted(options):
             if not used & {i, j}:
                 used |= {i, j}
                 joined[(halves[i][0].box, halves[j][0].box)] = 1.0
+        for i, (first, end, course) in enumerate(halves):
+            if i not in used and float(np.hypot(*(end - first.point))) > _LETTER[1]:
+                for box in self._goes_on(first, end, course, roles):
+                    joined.setdefault((first.box, box), 1.0)
         return joined
+
+    def _goes_on(
+        self, first: Port, end: np.ndarray, course: np.ndarray, roles: dict[int, tuple]
+    ) -> list[int]:
+        """Boxes that a line leads to which stops at a word and then ends on another arrow."""
+        if self.no_heads:
+            return []
+        width, height = self._size
+        for far in np.arange(4.0, _MAX_GAP):
+            x, y = np.rint(end + far * course).astype(int)
+            if not (0 <= x < width and 0 <= y < height):
+                return []
+            window = self._labels[max(y - 1, 0) : y + 2, max(x - 1, 0) : x + 2]
+            for component in np.unique(window[window > 0]):
+                if component not in roles:
+                    continue
+                # Only the end of a line, not one that runs across
+                ys, xs = np.nonzero(
+                    self._labels[max(y - 16, 0) : y + 17, max(x - 16, 0) : x + 17] == component
+                )
+                points = np.stack([xs + max(x - 16, 0), ys + max(y - 16, 0)], axis=1) - [x, y]
+                along, across = points @ course, points @ np.array([-course[1], course[0]])
+                is_end = along.min() > -3.5 and along.max() > 10 and np.abs(across).max() < 5
+                heads = [self.ports[i] for i in roles[component][0]]
+                if is_end and max(h.head for h in heads) > 2 * first.head:
+                    return [h.box for h in heads if h.box != first.box]
+                return []
+        return []
 
     # -- following a line through crossings -------------------------------------------------
 

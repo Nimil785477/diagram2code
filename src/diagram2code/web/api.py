@@ -14,11 +14,21 @@ import numpy as np
 
 from diagram2code.predictors.image_evidence import read_line_ends
 from diagram2code.schema import Node
+from diagram2code.vision.dashes import join_fine_dots
 from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
+from diagram2code.vision.frames import without_frames
+from diagram2code.vision.patches import (
+    arrows_on_patches,
+    find_patches,
+    is_on_line,
+    words_on_patches,
+)
 from diagram2code.vision.preprocess import (
+    dark_on_light,
     filled_boxes,
+    fine_ink,
     flatten_to_bgr,
     is_paper,
     page_color,
@@ -42,6 +52,8 @@ _SIGNS = {"=", "==", "!=", "+", "-", "*", "/", "%", "&", "<", ">", "<=", ">=", "
 _FORMULA = re.compile(
     r"([A-Za-z]\w{0,11})\s*(==|!=|<=|>=|[=<>≤≥])\s*(-?\w+(?:\s*[-+*/%†]\s*\w+|[\]|])?)"
 )
+_BORDER = 30  # levels between the page and the border of a frame, at least
+_DOTTED = 90  # tone of a line through a row of fine dots
 _STEP_SIZE = 0.8  # width and height of a step next to the others, at least. Words take less
 MOST_CODE = 400_000  # characters. Longer text is not a flowchart
 
@@ -61,18 +73,37 @@ def detect(image: bytes) -> dict[str, Any]:
     nodes = detect_nodes(gray)
     if not nodes:
         raise RequestError("No boxes found. Use a picture where each step has a clear outline.")
-    nodes, edges, words = _with_words(bgr, gray, nodes)
+    unframed = lines = plain = gray
+    patches: list[tuple[int, int, int, int]] = []
+    drawn, dotted = bgr, None
+    if not is_paper(gray):
+        as_is = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        plain = dark_on_light(as_is)
+        unframed = without_frames(gray, plain, [node.bbox for node in nodes])
+        if unframed is not gray:
+            gone = (unframed != gray) & (gray < int(np.bincount(gray.ravel()).argmax()) - _BORDER)
+            nodes = _all_steps(detect_nodes(unframed), nodes, gone)
+        nodes, patches = _apart(plain, nodes)
+        dotted = join_fine_dots(fine_ink(unframed), [*(n.bbox for n in nodes), *patches])
+        lines = np.where(dotted, np.minimum(unframed, _DOTTED), unframed)
+        lines = arrows_on_patches(lines, plain, patches)
+        changed = (lines != gray)[..., None]
+        tones = lines if np.array_equal(plain, as_is) else 255 - lines
+        drawn = np.where(changed, tones[..., None], bgr)
+    nodes, edges, words = _with_words(drawn, lines, nodes, patches)
     context = read_context(gray, {node.id: node.bbox for node in nodes}, edges)
     if context.extra:
         nodes = [node for node in nodes if node.id not in context.extra]
         edges = [edge for edge in edges if not set(edge) & context.extra]
     skipped = {frozenset(pair) for pair in context.skips}
     edges = [edge for edge in edges if frozenset(edge) not in skipped]
-    routes = trace_arrows(gray, nodes, edges)
+    routes = trace_arrows(lines, nodes, edges, dotted)
     paths = {edge: route["path"] for edge, route in routes.items()}
     trails = {edge: route.pop("trail") for edge, route in routes.items()}
     places: dict[tuple[int, int], tuple[int, int, int, int]] = {}
-    texts = extract_edge_labels(gray, nodes, edges, trails, places)
+    texts = extract_edge_labels(
+        words_on_patches(unframed, plain, patches), nodes, edges, trails, places, patches
+    )
     for edge, (x, y, w, h) in places.items():
         if edge in routes:
             routes[edge]["at"] = [round(x + w / 2), round(y + h / 2)]
@@ -131,18 +162,56 @@ def detect(image: bytes) -> dict[str, Any]:
     }
 
 
+def _all_steps(found: list[Node], before: list[Node], gone: np.ndarray) -> list[Node]:
+    """
+    The steps found without the frames, with those found before that had no part in a frame.
+
+    `gone` is the mask of the borders of frames.
+    """
+    steps = list(found)
+    for node in before:
+        x, y, w, h = node.bbox
+        part = gone[max(y - 2, 0) : y + h + 2, max(x - 2, 0) : x + w + 2]
+        rims = (part[:5], part[-5:], part[:, :5].T, part[:, -5:].T)
+        if any(_overlap(node.bbox, other.bbox) for other in found):
+            continue
+        if max(float(rim.mean(axis=1).max()) for rim in rims) < 0.5:
+            steps.append(Node(max((n.id for n in steps), default=-1) + 1, node.bbox))
+    return steps
+
+
+def _apart(
+    plain: np.ndarray, nodes: list[Node]
+) -> tuple[list[Node], list[tuple[int, int, int, int]]]:
+    """The steps and the patches with the words of arrows. Arrows around such words are no step."""
+    sizes = [node.bbox for node in nodes]
+    around = set()
+    for x, y, w, h in find_patches(plain, sizes, anywhere=True):
+        for node in nodes:
+            a, b, c, d = node.bbox
+            within = a < x and b < y and x + w < a + c and y + h < b + d
+            if within and 2 * w * h < c * d and is_on_line(plain, (x, y, w, h)):
+                around.add(node.id)
+    if len(around) < len(nodes):
+        nodes = [node for node in nodes if node.id not in around]
+    return nodes, find_patches(plain, [node.bbox for node in nodes])
+
+
 def _with_words(
-    bgr: np.ndarray, gray: np.ndarray, nodes: list[Node]
+    bgr: np.ndarray,
+    gray: np.ndarray,
+    nodes: list[Node],
+    patches: list[tuple[int, int, int, int]],
 ) -> tuple[list[Node], list[tuple[int, int]], list[Words]]:
     """
     The steps, the arrows, and which of the boxes only hold the words of an arrow.
 
     Filled boxes that were not found as steps are tried as well. They stay if they turn out to be
-    one or the other.
+    one or the other. Those on `patches` are known to be words.
     """
     if is_paper(gray):
         return nodes, detect_edges(gray, nodes), []
-    known = [node.bbox for node in nodes]
+    known = [*(node.bbox for node in nodes), *patches]
     more: list[Node] = []
     outlined: set[int] = set()
     large: set[int] = set()  # steps that were found by their fill alone
@@ -188,6 +257,10 @@ def _with_words(
         large = {n.id for n in more if boxes[n.id][3] >= high and boxes[n.id][2] >= 0.6 * wide}
         large &= reached
         kept |= large
+    # An arrow from or to something that is no step has no words.
+    while lost := {w.box for w in words if not {w.before, w.after} <= kept}:
+        words = [w for w in words if w.box not in lost]
+        kept -= lost - {n.id for n in nodes} - outlined - large
     if len(kept) < len(everything) or not words and not np.array_equal(plain, gray):
         everything = [n for n in everything if n.id in kept]
         # Arrows to steps that are solid are only clear next to an outline, the others as drawn.

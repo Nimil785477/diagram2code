@@ -30,16 +30,23 @@ _ROUND_CORNER = 14.0  # px, piece of an elbow up to which it is the rounding of 
 _DASHED = 0.25  # part of an arrow that is gaps, at least, to call it dashed
 _ARCH = 16  # px around a crossing where an arch over the other line is looked for
 _TURN = 105.0  # degrees the lines of a zigzag turn at least, twice in opposite directions
+_SHARED = (0.15, 0.25)  # part of an arrow on the line of another one: at most, if both are apart
 _STEP = 26.0  # px between the points that describe a curve
 
 
-def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict[Edge, dict]:
+def trace_arrows(
+    gray: np.ndarray,
+    nodes: list[Node],
+    edges: list[Edge],
+    dotted: np.ndarray | None = None,
+) -> dict[Edge, dict]:
     """
     {edge: {"kind": ..., "path": [[x, y], ...], "trail": points}}, some with "dashed" or "jump"
 
     The kind is "straight", "elbow", "curved" or "zigzag".
     The path runs from the first box to the second, in pixels of the picture. The trail is the same
     way with all its points, right on the ink. Edges that cannot be followed are left out.
+    `dotted` is a mask of lines that were rows of fine dots.
     """
     if not edges:
         return {}
@@ -64,6 +71,7 @@ def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict
         lines = cv2.morphologyEx(lines, cv2.MORPH_CLOSE, np.ones((_LIFT + 1, _LIFT + 1), np.uint8))
 
     found = {}
+    ways: dict[Edge, np.ndarray] = {}
     both_ways = _both_ways(ink, lines, boxes, edges, by_hand)
     for source, target in edges:
         way = both_ways.get((source, target))
@@ -71,22 +79,75 @@ def trace_arrows(gray: np.ndarray, nodes: list[Node], edges: list[Edge]) -> dict
             way = _follow(lines, boxes[source], boxes[target])
         if way is None:
             way = _across_a_gap(lines, boxes[source], boxes[target])
-        if way is None:
-            continue
+        if way is not None:
+            ways[(source, target)] = way
+    _part_ways(lines, boxes, ways)
+    for (source, target), way in ways.items():
         way = np.vstack(
             [_to_border(way[0], boxes[source]), way, _to_border(way[-1], boxes[target])]
         )
         kind, points = _describe(way, by_hand)
         path = [[int(round(v / scale)) for v in point] for point in points]
         found[(source, target)] = {"kind": kind, "path": path, "trail": way / scale}
-        if gaps.any() and _on(gaps, way) > _DASHED:
+        is_dotted = dotted is not None and dotted.any() and _on(dotted, way / scale) > _DASHED
+        if is_dotted or gaps.any() and _on(gaps, way) > _DASHED:
             found[(source, target)]["dashed"] = True
     # A line that passes under an arch is broken there, so it cannot be followed.
     middles = {i: np.array([x + w / 2, y + h / 2]) for i, (x, y, w, h) in boxes.items()}
-    ways = {edge: np.array(route["path"], float) * scale for edge, route in found.items()}
-    ways |= {e: np.array([middles[e[0]], middles[e[1]]]) for e in edges if e not in found}
-    _mark_jumps(ink, found, ways, scale)
+    courses = {edge: np.array(route["path"], float) * scale for edge, route in found.items()}
+    courses |= {e: np.array([middles[e[0]], middles[e[1]]]) for e in edges if e not in found}
+    _mark_jumps(ink, found, courses, scale)
     return found
+
+
+def _part_ways(lines: np.ndarray, boxes: dict[int, tuple], ways: dict[Edge, np.ndarray]) -> None:
+    """
+    Give each of two arrows that cross its own line, in place of the shortest way for both.
+
+    Lines that really join share their last part, so there is no other way, and nothing changes.
+    """
+    _, strokes = cv2.connectedComponents(lines, connectivity=8)
+    edges = list(ways)
+    for i, a in enumerate(edges):
+        for b in edges[i + 1 :]:
+            if len({*a, *b}) != 3:
+                continue
+            best = None
+            for moved, kept in ((a, b), (b, a)):
+                taken = np.zeros(lines.shape, np.uint8)
+                points = np.rint(ways[kept]).astype(np.int32).reshape(-1, 1, 2)
+                cv2.polylines(taken, [points], False, 1, 5)
+                old, (source, target) = ways[moved], (boxes[i] for i in moved)
+                if _on(taken, old) < _SHARED[1]:
+                    continue
+                apart = np.where(np.isin(strokes, np.unique(strokes[taken > 0])), 0, lines)
+                new = _follow(apart.astype(np.uint8), source, target)
+                if new is None:
+                    new = _follow(lines, source, target, avoid=taken)
+                if new is None or _on(taken, new) > _SHARED[0]:
+                    continue
+                if _length(new) > 1.8 * _length(old) + 60:
+                    continue
+                cost = _length(new) + _length(ways[kept]) + 2 * (_kinks(new) + _kinks(ways[kept]))
+                if best is None or cost < best[0]:
+                    best = cost, moved, new
+            if best is not None:
+                ways[best[1]] = best[2]
+
+
+def _kinks(way: np.ndarray) -> float:
+    """Degrees of all sharp turns of a way together. An arrow goes straight on at a crossing."""
+    points = way[::8]
+    if len(points) < 4:
+        return 0.0
+    course = np.diff(points, axis=0)
+    angles = np.degrees(np.arctan2(course[:, 1], course[:, 0]))
+    turns = np.abs((np.diff(angles) + 180.0) % 360.0 - 180.0)
+    return float(np.maximum(turns - 20.0, 0.0).sum())
+
+
+def _length(way: np.ndarray) -> float:
+    return float(np.hypot(*np.diff(way, axis=0).T).sum())
 
 
 def _both_ways(
@@ -230,8 +291,14 @@ def _to_border(point: np.ndarray, box) -> np.ndarray:
     return np.array([min(max(point[0], x), x + w), min(max(point[1], y), y + h)])
 
 
-def _follow(lines: np.ndarray, source, target) -> np.ndarray | None:
-    """Shortest way along ink from one box to another, as (n, 2) points. None if there is none."""
+def _follow(
+    lines: np.ndarray, source, target, avoid: np.ndarray | None = None
+) -> np.ndarray | None:
+    """
+    Shortest way along ink from one box to another, as (n, 2) points. None if there is none.
+
+    Ink on the mask `avoid` is only crossed, not followed, where there is another way.
+    """
     count, labels = cv2.connectedComponents(lines, connectivity=8)
     ys, xs = np.nonzero(lines)
     points = np.stack([xs, ys], axis=1).astype(float)
@@ -256,9 +323,13 @@ def _follow(lines: np.ndarray, source, target) -> np.ndarray | None:
     # Prefer the middle of a line, or the way would cut every corner.
     depth = cv2.distanceTransform((index >= 0).astype(np.uint8), cv2.DIST_L2, 3)
     rough = 1.0 + 1.5 / np.maximum(depth[ys[mine], xs[mine]], 0.5)
+    reach = 2.5
+    if avoid is not None:
+        rough *= np.where(avoid[ys[mine], xs[mine]] > 0, 8.0, 1.0)
+        reach = _NEAR
 
-    starts = np.flatnonzero(from_source <= from_source.min() + 2.5)
-    ends = from_target <= from_target.min() + 2.5
+    starts = np.flatnonzero(from_source <= from_source.min() + reach)
+    ends = from_target <= from_target.min() + reach
     cost = np.full(len(points), np.inf)
     before = np.full(len(points), -1, np.int64)
     queue = [(0.0, int(i)) for i in starts]

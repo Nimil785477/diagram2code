@@ -24,6 +24,7 @@ _APART = (4, 22)  # px between the two lines of parallel mode
 _THIN = 7  # px, thickness of one of these lines, at most, with the lean of a pen
 _DOT = (13, 30)  # px, size of a junction dot
 _THICKER = 1.4  # thickness of a bar next to that of the arrows, at least
+_DOT_THICKER = 2.4  # the same for a dot
 _WORDS_IN, _BLANK = 60, 0.015  # levels between words and their box, and their part of a bar
 _FULL = 0.94  # part of a solid shape, without its rim, that is dark
 _TINY = 12  # px, size below which that says nothing
@@ -59,12 +60,14 @@ def find_bars(gray: np.ndarray, boxes: list[Box], side: float) -> list[tuple[Box
     # Where arrows are as thick as that, it is a part of one.
     if lines:
         found = [(b, name) for b, name in found if min(b[2:]) > _THICKER * float(np.median(lines))]
+    thick = float(np.median(lines)) if lines else 0.0
     # An arrowhead at a step is about as large as a dot. Junctions keep a distance.
     ends = [*nodes, *(box for box, _ in found)]
     found += [
         (box, "dot")
         for box in ([] if paper else _dots(solid, ink))
         if all(_apart(_grown(box, _CLEAR), other) for other in ends)
+        and max(box[2:]) > _DOT_THICKER * thick  # else two thick arrows meet there
     ]
     kept: list[tuple[Box, str]] = []
     for box, name in found:
@@ -92,17 +95,13 @@ def _grown(box: Box, by: float) -> Box:
 
 def _bars(solid: np.ndarray, ink: np.ndarray) -> list[Box]:
     """Thick level bars. Arrows that end at them are too thin to stay."""
-    return [
-        box
-        for box in _strips(solid)
-        if _touched(ink, *box) and not _goes_on(solid, *box) and not _has_wings(solid, *box)
-    ]
+    return [box for box in _strips(solid) if _touched(ink, *box) and not _is_line(solid, *box)]
 
 
 def _thick_lines(solid: np.ndarray) -> list[Box]:
     """The straight level parts of arrows that are as thick as a bar."""
     strips = _strips(solid, _BAR[0] - 2)
-    return [box for box in strips if _goes_on(solid, *box) or _has_wings(solid, *box)]
+    return [box for box in strips if _is_line(solid, *box)]
 
 
 def _strips(solid: np.ndarray, thick: int = _BAR[0]) -> list[tuple[int, int, int, int]]:
@@ -115,6 +114,23 @@ def _strips(solid: np.ndarray, thick: int = _BAR[0]) -> list[tuple[int, int, int
         for x, y, w, h, area in stats[1:count].tolist()
         if w >= _LONG and h <= _BAR[1] and w >= _ASPECT * h and area > 0.78 * w * h
     ]
+
+
+def _is_line(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
+    """True for the straight part of an arrow that is as thick as a bar."""
+    looks = (_goes_on, _has_wings, _has_corner)
+    return any(look(solid, x, y, w, h) for look in looks)
+
+
+def _has_corner(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:
+    """True if a line as thick as this one leaves right at its end, as where an arrow turns."""
+    side = round(1.2 * h)
+    for columns in (slice(x, x + side), slice(max(x + w - side, 0), x + w)):
+        for rows in (slice(max(y - 3 * h, 0), max(y - 2, 0)), slice(y + h + 2, y + 4 * h)):
+            part = solid[rows, columns]
+            if len(part) >= 2 * h - 2 and part.mean() > 0.65:
+                return True
+    return False
 
 
 def _goes_on(solid: np.ndarray, x: int, y: int, w: int, h: int) -> bool:

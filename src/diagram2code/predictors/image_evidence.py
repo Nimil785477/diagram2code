@@ -247,7 +247,7 @@ def image_features_by_pair(
         if (min(a, b), max(a, b)) in joined:
             # A line of its own may lead back, as in a loop between two steps.
             is_new = head >= BOTH_ENDS and features[(ids[a], ids[b])][1] == 0.0
-            if is_new and tracer.has_second_line(a, b, straight):
+            if is_new and tracer.has_second_line(a, b):
                 features[(ids[a], ids[b])] = [1.0, head, 0.0]
             continue
         back = links.get((b, a), 0.0)

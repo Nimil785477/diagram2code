@@ -9,6 +9,12 @@
 - History keeps the pictures too, up to 100 versions. It can be saved as a file and opened in another browser.
 
 ### Fixed
+- Loops that go back to an earlier step and end on another arrow, also when a word interrupts them, when the
+  decision and the step beside it point at each other, and in charts that run to the left or up.
+- Charts drawn by Mermaid: the words on their pale patches, and the arrows below them. Subgraph frames are no
+  longer read as steps or arrows, and rows of fine dots count as an arrow.
+- Two arrows that cross each keep their own line, so the words beside them go to the right one.
+- Arrows cut by a word when the arrowhead is small, thin or hollow. Where two thick arrows meet is no bar or dot.
 - The website reads text as well as the installed app. It often missed Yes, No, Y and N.
 - Coloured charts: a step in a colour of its own is no longer taken for the words of an arrow, and a solid step
   with small words is no longer taken for a bar.
