@@ -298,6 +298,7 @@ a {
 
 .tab-list {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
   border-radius: 10px;
@@ -332,6 +333,7 @@ a {
   padding: 0 7px;
   border-radius: 9px;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .tab-sign:empty {
