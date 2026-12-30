@@ -96,10 +96,19 @@ databases to forks, notes and swimlanes.
 | Made by Mermaid with random links, 300 pictures | 97.9% | 87.7% | 48.3% |
 | Drawn by hand, 44 full pages | 90.5% | 67.6% | 2.3% |
 
+These are the results of version 0.2.0. Version 0.2.1 was compared with it on 349 new pictures:
+
+| New pictures | Arrows, F1: 0.2.0, 0.2.1 | Whole chart right: 0.2.0, 0.2.1 |
+| --- | --- | --- |
+| Drawn by a program for diagram2code, 250 pictures | 94.4%, **99.5%** | 54.0%, **93.6%** |
+| Five charts, each redrawn in five ways, 25 pictures | 84.5%, **94.1%** | 52.0%, **84.0%** |
+| Published on GitHub, Wikimedia and other sites, 74 pictures | 83.0%, **89.4%** | 32.4%, **54.1%** |
+
 Read from the picture alone, on test pictures that were kept closed until the version was finished and then
 scored once. F1 counts both what is missed and what is made up. Arrows at a made-up step lower the first
-column, not the second. The first row is the most favourable one, because many of these drawings were made
-for this project. The second row is a style from outside. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
+column of the upper table, not the second. The first row of each table is the most favourable one, because
+these drawings were made for this project. The last row of the lower table is what to expect from a chart
+that you find somewhere. [How this was measured](https://github.com/Nimil785477/diagram2code/blob/main/docs/BENCHMARKS.md#the-numbers-in-the-readme).
 
 So check the result, above all for drawings by hand:
 

@@ -35,7 +35,7 @@ How to read them:
   several times. FlowLearn may not be used commercially, so no model was trained on it
 - The hand-drawn pages are BPMN models from an exercise, which are larger than most flowcharts
 
-By kind, test pictures:
+By kind, test pictures of version 0.2.0:
 
 | Kind | Pictures | Arrow F1 | Whole chart right |
 | --- | --- | --- | --- |
@@ -48,6 +48,42 @@ By kind, test pictures:
 | Sketch style | 60 | 94.7% | 56.7% |
 | Hand-drawn flowcharts, never used for training | 60 | 78.5% | 28.3% |
 | Paper photos of business processes | 58 | 60.8% | 1.7% |
+
+## Version 0.2.1 against version 0.2.0
+
+Measured on 30 December 2026. Five new sets of pictures had a closed test part. Once the reading of 0.2.1 was
+finished, both versions read the same 349 of these pictures, once. Nothing about the reading was changed afterwards.
+
+| Set | Pictures | Arrow F1: 0.2.0, 0.2.1 | Whole chart right: 0.2.0, 0.2.1 |
+| --- | ---: | --- | --- |
+| V12, drawn by a program | 150 | 93.7%, 99.4% | 53.3%, 94.0% |
+| V13 adapted, the same program with other layouts | 100 | 95.5%, 99.6% | 55.0%, 93.0% |
+| V13 online, mostly Mermaid charts from GitHub | 43 | 84.2%, 91.7% | 39.5%, 67.4% |
+| V14, single pictures from Wikimedia | 12 | **80.2%, 76.6%** | **25.0%, 16.7%** |
+| V15.1, five charts redrawn in five ways | 25 | 84.5%, 94.1% | 52.0%, 84.0% |
+| V16, process charts from two projects | 19 | 82.2%, 92.2% | 21.1%, 47.4% |
+
+- V14 became worse. Of its 12 pictures three lost arrows and one gained some. With so few pictures this does not show
+  that 0.2.1 is worse on such charts, and it shows no progress on them either
+- V12 and V13 adapted come from the same program as pictures that were used to find faults, so they are the easy part
+- V12 and V13 adapted were drawn at random from 2,250 test pictures each, at most one per chart. The other
+  sets are complete
+- An arrow counts if both of its steps and its direction are right. Unlike above, an arrow at a made-up step counts
+  as wrong here
+- V15.1 has only five different charts, and V16 comes from only two projects
+
+On older validation pictures, which were looked at during development:
+
+| Set | Pictures | Arrow F1: 0.2.0, 0.2.1 |
+| --- | ---: | --- |
+| FlowLearn | 90 | 88.6%, 92.5% |
+| Drawn sketches | 40 | 90.0%, 92.0% |
+| V2 to V5, by hand and by programs | 170 | 90.0%, 90.2% |
+| Clean copies of business process pages | 40 | 98.3%, 98.8% |
+| Paper pages of business processes, V7 | 40 | 63.0%, 64.2% |
+| Parts cut out of such pages | 50 | **66.1%, 63.1%** |
+
+The last set became worse.
 
 The pictures cannot all be shared, because some belong to others. The [`benchmark`](#included-predictors)
 command measures the same scores on any dataset that follows the [contract](datasets/PHASE_3_CONTRACT.md):

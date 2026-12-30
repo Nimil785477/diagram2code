@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 ### Added
 - **Side by side**: the original picture next to the diagram. Both zoom and move together, and a chosen step is
@@ -19,7 +19,8 @@
 - **Undo and Redo** for changes in the diagram, also with Ctrl+Z and Ctrl+Y.
 
 ### Changed
-- A fresher look for buttons, menus and panels in the same places, with more room for the diagram on a phone.
+- A fresher look for the app and all its pages: a navy bar, and yellow for where you are and what to press. Everything
+  is in the same place, with more room for the diagram on a phone.
 
 ### Fixed
 - Loops that go back to an earlier step and end on another arrow, also when a word interrupts them, when the

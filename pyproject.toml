@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diagram2code"
-version = "0.2.0"
+version = "0.2.1"
 description = "Turn a picture of a flowchart into code, and code into a flowchart."
 readme = "README.md"
 license = "LicenseRef-PolyForm-Shield-1.0.0"

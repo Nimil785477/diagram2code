@@ -14,8 +14,8 @@ in the release notes if you like.
 | Version | Security fixes |
 | --- | --- |
 | `main` and the website | Yes |
-| 0.2.0 | Yes |
-| 0.1.8 and older on PyPI | No. Please move to 0.2.0 |
+| 0.2.1 | Yes |
+| 0.2.0 and older on PyPI | No. Please move to 0.2.1 |
 
 ## What protects you
 

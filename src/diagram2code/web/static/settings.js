@@ -2,7 +2,7 @@
 "use strict";
 
 const SETTINGS = {
-  version: "0.2.0",
+  version: "0.2.1",
   site: "https://nimil785477.github.io/diagram2code/", // where shared links open
   repository: "https://github.com/Nimil785477/diagram2code",
   // Where feedback and shared diagrams are sent. Empty: nothing is sent, and feedback opens a
