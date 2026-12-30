@@ -7,6 +7,11 @@
   marked in both.
 - Dotted paper behind the diagram. It is not part of an exported picture.
 - History keeps the pictures too, up to 100 versions. It can be saved as a file and opened in another browser.
+- **It learns from you**, on your own device. Correct a symbol, and others that look the same can be changed with one
+  click. The next picture with such a symbol is read your way. Nothing of this is sent, and **What it learned** shows
+  and deletes it.
+- **Check** goes to each symbol that may be wrong, next to the original.
+- **Turn round** makes an arrow point the other way.
 
 ### Fixed
 - Loops that go back to an earlier step and end on another arrow, also when a word interrupts them, when the
@@ -43,6 +48,7 @@
   steps left out.
 - A dark chart on a white page, and a light one on a dark page.
 - `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.
+- The question whether everything came out right no longer appears for a new picture because of the one before.
 - Shared diagrams: the last graph that was sent for a picture belonged to the next picture.
 
 ## 0.2.0

@@ -20,6 +20,8 @@ from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
 from diagram2code.vision.frames import without_frames, without_lanes
+from diagram2code.vision.learn_shapes import look_at
+from diagram2code.vision.learn_shapes import recall as recall_shapes
 from diagram2code.vision.patches import (
     arrows_on_patches,
     find_patches,
@@ -42,7 +44,7 @@ from diagram2code.vision.shape_model import read_shapes
 from diagram2code.vision.trace_arrows import trace_arrows
 from diagram2code.vision.word_boxes import Words, find_word_boxes
 
-from .flow import Flow, from_detection, place, to_name
+from .flow import Flow, from_detection, mark_forks, place, to_name
 from .look import KINDS, NODE_COLORS, SHAPES, check_color, read_node, write_arrow, write_node
 from .mermaid import rename_mermaid, restyle_mermaid
 from .read_code import CodeError, read_code
@@ -136,10 +138,12 @@ def detect(image: bytes) -> dict[str, Any]:
             del route["kind"]
     boxes = [node.bbox for node in nodes]
     page, colors = read_colors(bgr, boxes)
+    shapes = read_shapes(gray, boxes)
     looks = {
         node.id: {"shape": shape, **look}
-        for node, shape, look in zip(nodes, read_shapes(gray, boxes), colors, strict=True)
+        for node, shape, look in zip(nodes, shapes, colors, strict=True)
     }
+    seen = dict(zip((n.id for n in nodes), look_at(gray, boxes, shapes), strict=True))
     letters = {i for i, look in looks.items() if look["shape"] in ("circle", "offpage", "dot")}
     labels = _labels(bgr, nodes, letters)
     for word in words:
@@ -172,19 +176,24 @@ def detect(image: bytes) -> dict[str, Any]:
         for node in nodes
     ]
     height, width = gray.shape
+    flow = from_detection(
+        nodes,
+        [*edges, *skips, *continued],
+        labels,
+        texts,
+        looks=looks,
+        routes=routes,
+        page=page,
+        notes=context.notes,
+        frames=_frames(context),
+    )
+    at = {tuple(node.bbox): seen[node.id] for node in nodes}
+    symbols = {node["id"]: at.get(tuple(node["bbox"])) for node in flow["nodes"]}
     return {
-        "flow": from_detection(
-            nodes,
-            [*edges, *skips, *continued],
-            labels,
-            texts,
-            looks=looks,
-            routes=routes,
-            page=page,
-            notes=context.notes,
-            frames=_frames(context),
-        ),
+        "flow": flow,
         "size": [int(width), int(height)],
+        # What a person can teach by correcting it. The app keeps it, nothing else needs it.
+        "seen": {name: symbol._asdict() for name, symbol in symbols.items() if symbol},
     }
 
 
@@ -653,6 +662,34 @@ def restyle(code: str, language: str, target: Any, look: dict, previous: Flow) -
     return {"code": changed, **read(changed, language, flow)}
 
 
+def turn(code: str, language: str, arrow: list[str], previous: Flow) -> dict[str, Any]:
+    """Make one arrow point the other way. `arrow` is [from, to]."""
+    _check_language(language)
+    flow = read(code, language, previous).get("flow")
+    if flow is None:
+        raise RequestError("Fix the marked line first.")
+    if write_code(flow, language) != code:
+        raise RequestError(
+            "Turn this arrow in the code. It has code of your own, which would be lost."
+        )
+    ways = [[edge["from"], edge["to"]] for edge in flow["edges"]]
+    if arrow not in ways:
+        raise RequestError("This part of the diagram is no longer in the code.")
+    if arrow[::-1] in ways:
+        raise RequestError("There is an arrow back already.")
+    edge = flow["edges"][ways.index(arrow)]
+    edge["from"], edge["to"] = edge["to"], edge["from"]
+    if edge.get("path"):
+        edge["path"] = edge["path"][::-1]
+    return write(mark_forks(flow), language)
+
+
+def recall(symbols: dict[str, Any], lessons: list) -> dict[str, Any]:
+    """The names of the symbols in a picture that a person has taught before."""
+    found = recall_shapes(symbols, lessons)
+    return {"shapes": {key: shape for key, shape in found.items() if shape in SHAPES}}
+
+
 def _checked(look: dict, is_step: bool) -> dict[str, Any]:
     """Only what a step or an arrow can have, and only values that mean something."""
     clean: dict[str, Any] = {}
@@ -738,5 +775,7 @@ CALLS: dict[str, Callable[..., dict[str, Any]]] = {
     "read": read,
     "rename": rename,
     "restyle": restyle,
+    "turn": turn,
+    "recall": recall,
     "check": check,
 }

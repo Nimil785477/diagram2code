@@ -51,6 +51,9 @@
           <div class="reading-frame"><img id="reading-picture" alt="" /><span class="sweep"></span></div>
         </div>
         <div class="tools" role="toolbar" aria-label="View">
+          <button id="unsure" class="tool tool-word tool-unsure" type="button" title="Show the next symbol that may be wrong" hidden>
+            Check <b id="unsure-count"></b>
+          </button>
           <button id="zoom-out" class="tool" type="button" aria-label="Zoom out" title="Zoom out">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
           </button>
@@ -73,6 +76,7 @@
           ><input id="compare" type="checkbox" /> Show the original picture</label
         >
         <form id="styler" class="styler" aria-label="Shape and colours" hidden>
+          <p id="doubt" class="doubt" hidden>Is this symbol right? <button id="doubt-yes" class="button" type="button">Yes</button></p>
           <label class="field" data-for="step">Shape <select id="shape"></select></label>
           <label class="field" data-for="step">Fill <input id="fill" type="color" /></label>
           <label class="field" data-for="step">Outline <input id="stroke" type="color" /></label>
@@ -91,8 +95,14 @@
           <label class="field" data-for="arrow"
             >Text <input id="arrow-text" type="text" maxlength="48" autocomplete="off"
           /></label>
+          <button id="turn" class="button" type="button" data-for="arrow">Turn round</button>
           <button id="plain" class="button" type="button">Reset look</button>
         </form>
+        <p id="taught" class="taught" role="status" hidden>
+          <span id="taught-what"></span>
+          <button id="taught-alike" class="link" type="button" hidden></button>
+          <button id="taught-no" class="link" type="button">Do not learn this</button>
+        </p>
         <p id="diagram-note" class="note" role="status"></p>
       </section>
 
@@ -154,6 +164,7 @@
         <a href="https://github.com/Nimil785477/diagram2code/blob/main/NOTICE.md" target="_blank" rel="noopener noreferrer"
           >Licence and credits</a
         >
+        <button id="learned" class="link" type="button">What it learned</button>
         <button id="feedback" class="link" type="button">Give feedback</button>
       </nav>
     </footer>
@@ -197,6 +208,18 @@
         <button id="forget-versions" class="button" type="button">Clear history</button>
         <button class="button">Close</button>
         <input id="versions-file" type="file" accept=".json,application/json" hidden />
+      </form>
+    </dialog>
+
+    <dialog id="learned-box" class="box" aria-labelledby="learned-title">
+      <h2 id="learned-title">What it learned from you</h2>
+      <p>When you correct a symbol, small views of it are kept in this browser. Symbols that look like it are then read your way. These views are never sent.</p>
+      <div id="learned-list" class="rows"></div>
+      <p id="nothing-learned" class="small">Nothing yet. Choose a step in a picture that was read, and give it the right shape.</p>
+      <label class="field"><input id="teach" type="checkbox" /> Learn from my corrections on this device</label>
+      <form method="dialog" class="box-end">
+        <button id="forget-learned" class="button" type="button">Forget everything</button>
+        <button class="button">Close</button>
       </form>
     </dialog>
 
@@ -264,6 +287,7 @@
     <script src="history.js"></script>
     <script src="examples.js"></script>
     <script src="feedback.js"></script>
+    <script src="learn.js"></script>
     <script src="start.js"></script>
   </body>
 </html>

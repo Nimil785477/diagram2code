@@ -73,6 +73,8 @@ Does something not work? See [troubleshooting](https://github.com/Nimil785477/di
 - **Code to diagram.** Edit the code and the diagram changes while you type
 - **Correct it.** Put the original picture next to the diagram or under it, rename steps, and change
   shapes, colours and arrows
+- **Teach it.** Correct a symbol once, and others that look like it are read your way. What it learns from
+  you stays on your device
 - **Mermaid.** Paste a chart or a mermaid.live link, or turn a photo into Mermaid for your documentation
 - **Test it.** The app runs the code, answers every question in every way and compares the steps with
   the diagram

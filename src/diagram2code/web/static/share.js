@@ -162,7 +162,7 @@ function drawing() {
   });
   pane.classList.remove("is-export");
   if (isComparing) pane.classList.add("is-comparing");
-  copy.querySelectorAll(".halo, .grip, .picture").forEach((element) => element.remove());
+  copy.querySelectorAll(".halo, .grip, .picture, .unsure-mark").forEach((element) => element.remove());
   for (const element of [copy, ...copy.querySelectorAll("*")]) {
     for (const { name } of [...element.attributes]) {
       if (/^(class|tabindex|role|aria-|data-|style$|hidden)/.test(name)) element.removeAttribute(name);

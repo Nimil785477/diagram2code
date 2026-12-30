@@ -29,6 +29,7 @@
           <a href="#start">Start</a>
           <a href="#pictures">Good pictures</a>
           <a href="#correct">Correct the diagram</a>
+          <a href="#learn">Teach it</a>
           <a href="#code">Write code</a>
           <a href="#test">Test the code</a>
           <a href="#share">Share and export</a>
@@ -75,6 +76,7 @@
               <tr><td>Rename a step</td><td>Double-click it</td></tr>
               <tr><td>Change a shape or a colour</td><td>Click the step and use the bar below the diagram</td></tr>
               <tr><td>Change an arrow or its words</td><td>Click the arrow</td></tr>
+              <tr><td>Turn an arrow round</td><td>Click the arrow and press Turn round</td></tr>
               <tr><td>Point an arrow somewhere else</td><td>Change the name after <code>return</code> in the code. In Mermaid, change the line with the arrow</td></tr>
               <tr><td>Remove an arrow</td><td>Delete it from the code</td></tr>
               <tr><td>Add a step</td><td>Write another function, or another line in Mermaid</td></tr>
@@ -86,6 +88,25 @@
               say how many lines are new. Open the tab to see those lines marked. While a line is not right yet, the others wait.
             </p>
             <p>Mermaid is the quickest language for correcting arrows, because every arrow is one short line. Undo works with Ctrl+Z in the code.</p>
+          </section>
+
+          <section id="learn">
+            <h2>Teach it</h2>
+            <p>
+              A symbol with a question mark may be wrong. Press <strong>Check</strong>, compare it with the original, then press
+              <strong>Yes</strong> or choose the right shape.
+            </p>
+            <p>
+              diagram2code learns from every symbol that you correct. If others in the picture look the same, you can change them with
+              one click, and the next picture with such a symbol is read your way. This helps most with pictures that have the same
+              style, such as charts from one program or in one handwriting.
+            </p>
+            <ul>
+              <li>Did you change a shape only because you like it better? Press <strong>Do not learn this</strong>.</li>
+              <li>A plain box that you turn into something else teaches nothing, or all boxes would change with it.</li>
+              <li><strong>What it learned</strong>, at the bottom of the page, lists everything. There you can delete it or switch learning off.</li>
+              <li>It is kept in this browser and never sent. It learns symbols, not words or missing arrows.</li>
+            </ul>
           </section>
 
           <section id="code">
@@ -154,7 +175,7 @@ diagram2code web</pre>
             </details>
             <details>
               <summary>An arrow points the wrong way or is missing</summary>
-              <p>This happens mostly in crowded drawings, and where a line has no arrowhead. Correct it in the code. If you may share the picture, <a href="community.html">send it to us</a>. These pictures help most.</p>
+              <p>This happens mostly in crowded drawings, and where a line has no arrowhead. Click it and press <strong>Turn round</strong>, or add it in the code. If you may share the picture, <a href="community.html">send it to us</a>. These pictures help most.</p>
             </details>
             <details>
               <summary>A line in the code is marked in red</summary>

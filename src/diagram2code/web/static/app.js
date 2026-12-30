@@ -66,6 +66,7 @@ function forgetPicture() {
   page.drafts = {};
   page.here = page.styled = null;
   view.part = null;
+  learned.forgetPicture();
 }
 
 /** Read a picture and show it. Only a newer picture, chart or version can take its place. */
@@ -77,6 +78,7 @@ async function openPicture(file, isExample = false) {
     // What was typed a moment ago still belongs to the diagram that is open.
     if (page.flow && input.value !== page.known) await readCode();
     const found = await ask("detect", png);
+    const known = await learned.apply(found);
     let language, written;
     do {
       if (!isNewest()) return;
@@ -91,10 +93,12 @@ async function openPicture(file, isExample = false) {
     forgetPicture();
     tabs.forget();
     page.picture = { id: crypto.randomUUID(), url: URL.createObjectURL(png), size: found.size, png };
+    learned.begin(found);
     setCode(written.code);
     show(written.flow);
     if (hasLook(written.flow)) say("code-note", LIMITS[page.language]);
-    say("diagram-note", `${describe(written.flow)} Double-click a step to name it.`);
+    const taught = known ? ` ${count(known, "symbol")} read the way you taught it.` : "";
+    say("diagram-note", `${describe(written.flow)}${taught} Double-click a step to name it.`);
     lessons.begin(png, written.flow, isExample);
   } catch (error) {
     if (isNewest()) {
@@ -451,7 +455,7 @@ function show(flow) {
     );
     parts.push(step);
   }
-  canvas.replaceChildren(...parts);
+  canvas.replaceChildren(...parts, ...learned.mark(size));
   $("empty").hidden = true;
   $("stage").hidden = false;
   $("compare-field").hidden = !page.picture;
@@ -545,6 +549,7 @@ function showStyler() {
   if (!item) return;
   $("styler").querySelectorAll("[data-for]").forEach((f) => (f.hidden = f.dataset.for !== (isStep ? "step" : "arrow")));
   const look = page.flow.look || {};
+  $("doubt").hidden = !isStep || !learned.of(item)?.unsure;
   if (isStep) {
     $("shape").value = item.drawn;
     $("fill").value = toHex(item.fill || look.fill) || "#ffffff";
@@ -558,8 +563,8 @@ function showStyler() {
   }
 }
 
-/** Change some of the look of the chosen step or arrow, in the code and so in the diagram. */
-async function restyle(changes) {
+/** Change some of the look of the chosen step or arrow, in the code and so in the diagram. Returns whether it worked. */
+async function restyle(changes, isTaught = false) {
   const item = styledItem();
   if (!item || waitFor.isBusy) return;
   if (page.problemLine) {
@@ -584,6 +589,11 @@ async function restyle(changes) {
     clearTimeout(waiting);
     show(done.flow);
     say("code-note", LIMITS[page.language]);
+    if (changes?.shape && !isTaught) {
+      await learned.correct(styledItem(), changes.shape);
+      show(page.flow);
+    }
+    return true;
   } catch (error) {
     if (turn === page.turn) say("diagram-note", error.message, true);
   }
@@ -597,6 +607,25 @@ $("line").addEventListener("change", (event) => restyle({ stroke: event.target.v
 $("dashed").addEventListener("change", (event) => restyle({ dashed: event.target.checked }));
 $("arrow-text").addEventListener("change", (event) => restyle({ label: event.target.value.trim() }));
 $("plain").addEventListener("click", () => restyle(null));
+$("turn").addEventListener("click", turnArrow);
+
+/** Make the chosen arrow point the other way. */
+async function turnArrow() {
+  const { arrow } = page.styled || {};
+  if (!arrow || waitFor.isBusy || page.problemLine) return;
+  const turn = ++page.turn;
+  try {
+    const done = await ask("turn", { code: input.value, language: page.language, arrow, previous: page.flow });
+    if (turn !== page.turn) return;
+    setCode(done.code, true);
+    clearTimeout(waiting);
+    page.styled = { arrow: [arrow[1], arrow[0]] };
+    show(done.flow);
+    say("diagram-note", `${describe(done.flow)} The arrow points the other way now.`);
+  } catch (error) {
+    if (turn === page.turn) say("diagram-note", error.message, true);
+  }
+}
 $("styler").addEventListener("submit", (event) => event.preventDefault());
 
 // -- The editor ------------------------------------------------------------------------------

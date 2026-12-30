@@ -19,12 +19,14 @@ const lessons = {
 
   /** A picture was read. Call finish() before the page shows it, or this graph is sent for the last picture. */
   async begin(picture, flow, isExample) {
+    clearTimeout(lessons.waiting); // what was changed in the picture before is no reason to ask
     lessons.current = { id: crypto.randomUUID(), picture, read: structuredClone(flow), size: page.picture?.size, isExample, sent: null, isPictureSent: false };
     lessons.invite();
     await lessons.sendPicture();
   },
   /** Something is made without a picture. Call this before the page shows it. */
   beginText() {
+    clearTimeout(lessons.waiting);
     lessons.finish();
     lessons.current = { id: crypto.randomUUID(), picture: null, read: null, isExample: false, sent: null, isPictureSent: true };
   },
@@ -143,6 +145,7 @@ $("invite-no").addEventListener("click", () => lessons.choose("no"));
 
 $("ask-right").addEventListener("click", () => {
   $("ask-box").close();
+  learned.confirmAll();
   const { current } = lessons;
   if (lessons.isOn && current && !current.isExample) send({ part: "verdict", id: current.id, right: true });
   say("diagram-note", "Good to know. Thank you.");

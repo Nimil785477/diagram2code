@@ -74,6 +74,15 @@ const view = {
     view.part = null;
     if (view.whole) view.apply();
   },
+  /** Show one step and what is around it. */
+  near([x, y, w, h]) {
+    const [, , width, height] = view.whole;
+    const wide = Math.max(4.5 * w, 6 * h * (width / height));
+    if (wide >= width) return view.all();
+    const high = (wide * height) / width;
+    view.part = [x + w / 2 - wide / 2, y + h / 2 - high / 2, wide, high];
+    view.apply();
+  },
   /** Zoom by a factor around a point of the diagram, or around the middle. */
   zoom(factor, point) {
     if (!view.whole) return;

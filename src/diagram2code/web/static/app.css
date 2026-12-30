@@ -747,6 +747,59 @@ body {
   font: inherit;
 }
 
+/* Symbols that may be wrong, and what was learned */
+.unsure-mark {
+  pointer-events: none;
+}
+
+.unsure-mark circle {
+  fill: var(--marker);
+  stroke: var(--ink);
+  stroke-width: calc(var(--pen, 2) * 0.7);
+}
+
+.unsure-mark text {
+  fill: var(--ink);
+  font-family: var(--lettering);
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.tool-unsure b {
+  min-width: 1.5em;
+  border-radius: 1em;
+  background: var(--marker);
+  font-weight: 600;
+  text-align: center;
+}
+
+.doubt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+}
+
+.taught {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--rule);
+  background: var(--film);
+}
+
+.lesson {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 16px;
+  align-items: baseline;
+  padding: 8px 4px;
+  border-top: 1px solid var(--rule);
+}
+
 .is-stale .canvas {
   opacity: 0.45;
 }
@@ -1044,6 +1097,7 @@ body {
   margin-bottom: 14px;
 }
 
+.box > .field,
 .box > form > .field,
 .choice {
   margin-bottom: 12px;
