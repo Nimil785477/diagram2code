@@ -82,9 +82,13 @@ def detect_nodes(gray: np.ndarray) -> list[Node]:
 def _whole_fills(gray: np.ndarray, boxes: list[Box]) -> list[Box]:
     """Boxes of filled shapes, grown to all of the shape. Tips of diamonds are often left out."""
     page = int(page_color(gray)[0])
-    drawn = cv2.absdiff(gray, np.full_like(gray, page)) > _COLOURED
+    on_page = cv2.absdiff(gray, np.full_like(gray, page)) > _COLOURED
     grown = []
     for x, y, w, h in boxes:
+        ground = _ground(gray, (x, y, w, h))
+        drawn = on_page
+        if ground is not None and abs(ground - page) > _COLOURED:  # a lane with a colour of its own
+            drawn = cv2.absdiff(gray, np.full_like(gray, ground)) > _COLOURED
         inside = drawn[int(y + 0.3 * h) : int(y + 0.7 * h) + 1, int(x + 0.3 * w) : int(x + 0.7 * w)]
         if inside.size == 0 or inside.mean() < _FULL:
             grown.append((x, y, w, h))
@@ -95,8 +99,32 @@ def _whole_fills(gray: np.ndarray, boxes: list[Box]) -> list[Box]:
         right = _beyond(drawn.T, x + w - 1, middle[1], h, 0.3 * w)
         up = _beyond(drawn[::-1], len(drawn) - 1 - y, middle[0], w, 0.3 * h)
         down = _beyond(drawn, y + h - 1, middle[0], w, 0.3 * h)
+        # A lane, which goes on past the box, has the corners too. Those of a diamond are blank.
+        ends = max(left, right) >= 0.3 * w - 1 or max(up, down) >= 0.3 * h - 1
+        corners = [(x - left, y - up), (x + w + right, y - up)]
+        corners += [(x - left, y + h + down), (x + w + right, y + h + down)]
+        if ends and _inked(drawn, np.array(corners)).sum() > 2:
+            grown.append((x, y, w, h))
+            continue
         grown.append((x - left, y - up, w + left + right, h + up + down))
     return grown
+
+
+def _ground(gray: np.ndarray, box: Box) -> int | None:
+    """The shade all around a box, or None if there is no such shade."""
+    x, y, w, h = box
+    near, far = 0.3 * min(w, h), 0.45 * min(w, h)
+    left, top = max(int(x - far), 0), max(int(y - far), 0)
+    part = gray[top : int(y + h + far) + 1, left : int(x + w + far) + 1]
+    ring = np.ones(part.shape, bool)
+    ring[
+        max(int(y - near) - top, 0) : int(y + h + near) + 1 - top,
+        max(int(x - near) - left, 0) : int(x + w + near) + 1 - left,
+    ] = False
+    shades = np.bincount(part[ring], minlength=256)
+    level = int(shades.argmax())
+    alike = shades[max(level - 3, 0) : level + 4].sum()
+    return level if alike > 0.6 * max(shades.sum(), 1) else None
 
 
 def _beyond(drawn: np.ndarray, end: float, middle: int, wide: float, most: float) -> int:
@@ -151,6 +179,7 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
     trusted with the rest. On a clean scan of a sketch they do not, and only the model counts.
     """
     ink = fine_ink(gray)
+    seen = likely
     spaces = _spaces(ink, [*likely, *outlined])
     likely = [box for box in likely if box not in spaces]
     outlined = [box for box in outlined if box not in spaces]
@@ -191,7 +220,32 @@ def _agreed(gray: np.ndarray, likely: list[Box], outlined: list[Box]) -> list[Bo
         for box, score in zip(boxes, node_scores(gray, boxes), strict=True):
             if score > least and all(_shared(box, other) < 0.2 for other in placed):
                 placed.append(box)
-    return placed
+    return [*placed, *_at_borders(gray, ink, placed, [*outlined, *seen])]
+
+
+def _at_borders(
+    gray: np.ndarray, ink: np.ndarray, placed: list[Box], others: list[Box]
+) -> list[Box]:
+    """Steps left out for a small circle on their border, such as a time limit, or the circle."""
+    found: list[Box] = []
+    for box in others:
+        guests = [other for other in placed if _shared(box, other) >= 0.2]
+        if not guests or any(_shared(box, other) >= 0.2 for other in found):
+            continue
+        is_host = all(_is_on_border(other, box) and _is_round(ink, other) for other in guests)
+        if is_host or all(_is_on_border(box, other) for other in guests) and _is_round(ink, box):
+            found.append(box)
+    scores = node_scores(gray, found)
+    return [box for box, score in zip(found, scores, strict=True) if score > _LIKELY]
+
+
+def _is_on_border(small: Box, box: Box) -> bool:
+    """True if the middle of a much smaller box lies on a side of the other one."""
+    if small[2] * small[3] > 0.25 * box[2] * box[3]:
+        return False
+    x, y = small[0] + small[2] / 2 - box[0], small[1] + small[3] / 2 - box[1]
+    near = 0.3 * min(small[2:])
+    return min(abs(x), abs(y), abs(box[2] - x), abs(box[3] - y)) < near
 
 
 def _is_low(ink: np.ndarray, box: Box, usual: float) -> bool:

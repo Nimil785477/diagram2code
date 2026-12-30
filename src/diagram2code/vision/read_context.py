@@ -403,7 +403,14 @@ def _skips(ink: np.ndarray, nodes: dict[int, Box]) -> list[tuple[int, int]]:
             row = sorted(d[along] for d in row if 0 <= d[along] - first[along] < 80)
             if len(row) != 3 or not 5 < row[1] - row[0] < 36:
                 continue
-            if abs((row[2] - row[1]) - (row[1] - row[0])) > 0.35 * (row[1] - row[0]):
+            gap = row[1] - row[0]
+            if abs((row[2] - row[1]) - gap) > 0.35 * gap:
+                continue
+            # With more dots beside them they are the grid of a drawing program.
+            if any(
+                abs(d[along] - row[1]) < 4 and 4 <= abs(d[across] - first[across]) < 1.4 * gap
+                for d in dots
+            ):
                 continue
             before = _next(nodes, first[across], row[0], across, -1)
             after = _next(nodes, first[across], row[2], across, 1)

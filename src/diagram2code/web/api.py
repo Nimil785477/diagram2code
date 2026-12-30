@@ -14,11 +14,12 @@ import numpy as np
 
 from diagram2code.predictors.image_evidence import read_line_ends
 from diagram2code.schema import Node
+from diagram2code.vision.corners import join_corners
 from diagram2code.vision.dashes import join_fine_dots
 from diagram2code.vision.detect_edges import detect_edges
 from diagram2code.vision.detect_nodes import detect_nodes
 from diagram2code.vision.extract_labels import extract_edge_labels, extract_node_labels
-from diagram2code.vision.frames import without_frames
+from diagram2code.vision.frames import without_frames, without_lanes
 from diagram2code.vision.patches import (
     arrows_on_patches,
     find_patches,
@@ -36,6 +37,7 @@ from diagram2code.vision.preprocess import (
 )
 from diagram2code.vision.read_colors import line_colors, read_colors
 from diagram2code.vision.read_context import Context, read_context
+from diagram2code.vision.screens import fill_margin, find_buttons
 from diagram2code.vision.shape_model import read_shapes
 from diagram2code.vision.trace_arrows import trace_arrows
 from diagram2code.vision.word_boxes import Words, find_word_boxes
@@ -73,15 +75,23 @@ def detect(image: bytes) -> dict[str, Any]:
     if decoded is None:
         raise RequestError("This file is not an image that can be read. Try a PNG or JPEG.")
     bgr = flatten_to_bgr(decoded)
+    if not is_paper(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)):
+        bgr = fill_margin(bgr)
     gray = to_gray(bgr)
     nodes = detect_nodes(gray)
     if not nodes:
         raise RequestError("No boxes found. Use a picture where each step has a clear outline.")
+    shown = bgr
+    if not is_paper(gray):
+        shown = without_lanes(bgr, [node.bbox for node in nodes])
+        if shown is not bgr:
+            gray = to_gray(shown)
+            nodes = detect_nodes(gray) or nodes
     unframed = lines = plain = gray
     patches: list[tuple[int, int, int, int]] = []
-    drawn, dotted = bgr, None
+    drawn, dotted = shown, None
     if not is_paper(gray):
-        as_is = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        as_is = cv2.cvtColor(shown, cv2.COLOR_BGR2GRAY)
         plain = dark_on_light(as_is)
         unframed = without_frames(gray, plain, [node.bbox for node in nodes])
         if unframed is not gray:
@@ -90,11 +100,18 @@ def detect(image: bytes) -> dict[str, Any]:
         nodes, patches = _apart(plain, nodes)
         dotted = join_fine_dots(fine_ink(unframed), [*(n.bbox for n in nodes), *patches])
         lines = np.where(dotted, np.minimum(unframed, _DOTTED), unframed)
+        corners = join_corners(fine_ink(lines), [*(n.bbox for n in nodes), *patches])
+        lines = np.where(corners, np.minimum(lines, _DOTTED), lines)
         lines = arrows_on_patches(lines, plain, patches)
         changed = (lines != gray)[..., None]
         tones = lines if np.array_equal(plain, as_is) else 255 - lines
-        drawn = np.where(changed, tones[..., None], bgr)
+        drawn = np.where(changed, tones[..., None], shown)
     nodes, edges, words = _with_words(drawn, lines, nodes, patches)
+    if not is_paper(gray):
+        buttons = find_buttons({n.id: n.bbox for n in nodes}, edges, gray.shape)
+        nodes = [node for node in nodes if node.id not in buttons]
+        edges = [edge for edge in edges if not set(edge) & buttons]
+        words = [w for w in words if not {w.box, w.before, w.after} & buttons]
     context = read_context(gray, {node.id: node.bbox for node in nodes}, edges)
     if context.extra:
         nodes = [node for node in nodes if node.id not in context.extra]
@@ -426,7 +443,8 @@ def _continued(
     """
     Pairs of connectors that stand for one line: the flow ends in one and goes on from the other.
 
-    Both have the same letter. Without readable letters, there must be only one such pair.
+    Both have the same letter. Without readable letters, there must be only one such pair, in two
+    parts of a chart that nothing else joins. Else they are its start and its end.
     """
     sources, targets = {a for a, _ in edges}, {b for _, b in edges}
     pairs = []
@@ -436,7 +454,10 @@ def _continued(
         begins = [i for i in marks if i in sources and i not in targets]
         if len(ends) == len(begins) == 1:
             first, second = labels.get(ends[0], ""), labels.get(begins[0], "")
-            if not first or not second or first.lower() == second.lower():
+            apart = ends[0] not in _reached(begins[0], edges)
+            alone = not sources - targets - {begins[0]}  # the only start that the chart has
+            same = first.lower() == second.lower()
+            if apart and (same or not first or not second) or same and first and not alone:
                 pairs.append((ends[0], begins[0]))
             continue
         for i in ends:
@@ -444,6 +465,17 @@ def _continued(
             if len(same) == 1:
                 pairs.append((i, same[0]))
     return pairs
+
+
+def _reached(start: int, edges: list[tuple[int, int]]) -> set[int]:
+    """All steps that the arrows lead to from one step."""
+    found, waiting = set(), [start]
+    while waiting:
+        at = waiting.pop()
+        ahead = {b for a, b in edges if a == at} - found
+        found |= ahead
+        waiting += ahead
+    return found
 
 
 def _along(path: list) -> np.ndarray:

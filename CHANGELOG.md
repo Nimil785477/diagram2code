@@ -33,6 +33,15 @@
 - Short formulas such as `c = 1` and `c = c + 1`, and signs in a text, as in `count < 10`.
 - A new picture is always shown. Before, the old diagram came back if the code had just been changed or a
   tab was clicked while the picture was read.
+- Process charts with lanes: lanes in a colour of their own, and lines of lanes that are as dark as the arrows that
+  cross them. The end of such a chart no longer leads back to its start.
+- A small circle on the border of a step, such as a time limit: both are found.
+- Arrows drawn as two lines that almost meet at a corner count as one.
+- Lines without an arrowhead, in a chart where the others have one, follow the way the chart runs. Words that touch
+  two steps are no longer read as an arrow between them.
+- Screenshots of a drawing program: its buttons and tabs are no longer read as steps, nor the dots of its grid as
+  steps left out.
+- A dark chart on a white page, and a light one on a dark page.
 - `diagram2code dataset fetch` tries a download again after a lost connection or a busy server.
 - Shared diagrams: the last graph that was sent for a picture belonged to the next picture.
 

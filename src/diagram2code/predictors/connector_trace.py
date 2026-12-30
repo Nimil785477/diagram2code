@@ -33,6 +33,7 @@ NO_HEAD = 0.5  # typical clearness of the ends of lines, below which a chart has
 _NOTHING = 0.15  # typical clearness below which there are none in any case
 _ALIKE = 5.0  # times one end of a line is clearer than the other, where there may be some
 _UNSEEN = 0.02  # the same for a single line in a chart where others have arrowheads
+_DIAMOND_TIP = 0.4  # what the tip of a diamond looks like, where a line without a head leaves it
 _TIE = 2.0  # contrast of the two ends of a short line that says nothing
 _CLEAR_HEAD = 0.75  # and where three or more lines meet
 _SURE_HEAD = 0.8  # for one line in a chart that seems to have no arrowheads
@@ -52,6 +53,8 @@ _MIN_HALF = (5.0, 9.0)  # px, shortest part that a label leaves of a line, print
 _MAX_GAP = 72.0  # px a label may hide
 _WORD_SPACE = 8  # px between a word on a line and what is left of the line, at most
 _LETTER, _LETTER_SPACE = (5, 30), 9  # px, height of a letter and width of a space
+_DENSE = 1.35  # ink of a word next to that of a line as long, at least
+_TWICE = 0.65  # how clear the head of a second arrow between two boxes is, at least
 _CUT_SHARE = 0.6  # how clear a head is at the start of a line cut by a word, at most
 _MAX_TOUCH = 20  # px of a box side one line end can take up
 _STEP = 3.0
@@ -350,13 +353,24 @@ class ConnectorTracer:
                 return False
             self._axis = self._usual_axis(joins)
             self._way = self._usual_way(joins)
-            joins = [m for m, best in zip(joins, clear, strict=True) if self._is_unclear(m, best)]
+            # Where most heads are beyond doubt, a faint one at the tip of a diamond is none.
+            sure = np.mean([best >= _SURE_HEAD for best in clear]) > 0.6
+            joins = [
+                m
+                for m, best in zip(joins, clear, strict=True)
+                if self._is_unclear(m, best)
+                or sure
+                and best < _DIAMOND_TIP
+                and (self._is_tip(m) or self._contrast(m) < _ALIKE)
+            ]
             if self._by_hand or not joins:
                 return False
         middles = np.array([_center(box) for box in self._boxes])
-        self._axis = axis = self._usual_axis(joins)
+        if self.no_heads:
+            self._axis = self._usual_axis(joins)
+        axis = self._axis
         self._way = self._usual_way(members.values()) if not self.no_heads else 1.0
-        middles = middles * self._way
+        middles[:, axis] *= self._way  # a chart that runs up still runs to the right
         plain = sum(self._is_plain(m) for m in joins) if self.no_heads else 0
         for m in joins:
             enters = {}
@@ -493,10 +507,16 @@ class ConnectorTracer:
             best = sorted(max(heads) for heads in ends)
             first = self.ports[max(members, key=lambda i: self.ports[i].head)]
             is_alone = best[-1] >= _LONE_HEAD and best[-1] >= _ALIKE * best[-2]
-            if is_alone and self._enters(first) is not False:
+            is_first = not self._by_hand and best[-1] >= max(NO_HEAD, 1.5 * best[-2])
+            if (is_alone or is_first) and self._enters(first) is not False:
                 return False  # small, but no other end has one
             return clearest < _CLEAR_HEAD  # lines that meet just before a box leave no room for it
         return clearest < _UNSEEN or clearest < NO_HEAD and self._contrast(members) < _TIE
+
+    def _is_tip(self, members: list[int]) -> bool:
+        """True if the end of a line that looks most like an arrowhead lies at a diamond."""
+        first = self.ports[max(members, key=lambda i: self.ports[i].head)]
+        return len(members) == 2 and self._is_diamond(self._boxes[first.box])
 
     def flow_between(self, a: int, b: int) -> tuple[float, float]:
         """The same in a chart without arrowheads: 1.0 at the box that comes second."""
@@ -512,12 +532,14 @@ class ConnectorTracer:
     def order(self, a: int, b: int) -> tuple[float, float]:
         """The same by where the boxes lie: most charts run down, or to the right."""
         first, second = _center(self._boxes[a]), _center(self._boxes[b])
-        along = self._way * (second - first)
+        along = second - first
+        along[self._axis] *= self._way
         ahead = along[self._axis] if abs(along[self._axis]) > 8.0 else along[1 - self._axis]
         return (1.0, 0.0) if ahead >= 0 else (0.0, 1.0)
 
     def _ports_between(self, a: int, b: int) -> set[int]:
         between: set[int] = set()
+        beside: list[int] = []
         if a != b:
             start, end = _center(self._boxes[a]), _center(self._boxes[b])
             direction = (end - start) / max(float(np.hypot(*(end - start))), 1e-9)
@@ -530,6 +552,16 @@ class ConnectorTracer:
                 facing = along > 0 if port.box == a else along < 0
                 if away <= 6.0 and facing:
                     between.add(i)
+                elif away <= 14.0 and facing:
+                    beside.append(i)
+            # The two wings of an open arrowhead may touch a box on both sides of the line.
+            met = {self.ports[i].box for i in between}
+            lines = {self.ports[i].component for i in between}
+            between |= {
+                i
+                for i in beside
+                if self.ports[i].box not in met and self.ports[i].component in lines
+            }
         return between
 
     def links(
@@ -552,8 +584,9 @@ class ConnectorTracer:
         spurious: set[tuple[int, int]] = set()
 
         roles: dict[int, tuple[list[int], list[int]]] = {}  # ports with and without a head
+        words = self._words(by_component)
         for component, members in by_component.items():
-            if self._is_letter(component, members):
+            if self._is_letter(component, members) or component in words:
                 continue
             if explained.issuperset(members):
                 best = max(self.ports[i].head for i in members)
@@ -658,6 +691,43 @@ class ConnectorTracer:
             if faces or float(np.hypot(*(a.point - b.point))) > 0.75 * size:
                 return False
         return True
+
+    def _words(self, by_component: dict[int, list[int]]) -> set[int]:
+        """
+        Words that touch two boxes, such as the name of a circle, in a chart with clear arrowheads.
+
+        They have more ink than a line of that length. Beside a clear arrow between the same boxes,
+        whatever has no clear arrowhead is one.
+        """
+        if self._by_hand or self.no_heads:
+            return set()
+        joins: dict[int, frozenset[int]] = {}
+        heads, density = {}, {}
+        for component, members in by_component.items():
+            boxes = frozenset(self.ports[i].box for i in members)
+            if len(boxes) > 1:
+                joins[component] = boxes
+                heads[component] = max(self.ports[i].head for i in members)
+                density[component] = self._areas[component] / sum(self._bounds[component][2:])
+        clear = {c for c, head in heads.items() if head >= _SURE_HEAD}
+        if len(clear) < max(2, 0.4 * len(heads)):
+            return set()
+        most = _DENSE * float(np.median([density[c] for c in clear]))
+        found = set()
+        for c, head in heads.items():
+            short, long = sorted(self._bounds[c][2:])
+            if not _LETTER[0] <= short <= _LETTER[1]:
+                continue
+            is_full = density[c] > most and head < NO_HEAD and long < 1.5 * _LETTER[1]
+            beside = {o: max(self._bounds[o][2:]) for o in joins if o != c and joins[o] == joins[c]}
+            # A letter can look like an arrowhead, but it is much shorter than the arrow.
+            is_letter = any(
+                long < min(0.4 * length, 22) or head < _TWICE and other in clear
+                for other, length in beside.items()
+            )
+            if is_full or is_letter:
+                found.add(c)
+        return found
 
     def _around_words(self, by_component: dict[int, list[int]]) -> dict[tuple[int, int], float]:
         """Connectors cut in two by a word on them, however short what is left of them is."""

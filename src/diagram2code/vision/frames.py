@@ -13,13 +13,101 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
+from .preprocess import page_color
+
 Box = tuple[int, int, int, int]
 
+_COLOURED = 14  # levels between the page and a lane with a colour of its own, at least
+_SAME_SHADE = 6  # levels by which pixels of one colour differ, at most
+_LARGE = 4.0  # area of a lane next to that of a step, at least
+_MOSTLY = 0.6  # part of the ring around a step that has the colour of its lane
+_LINE = 30  # levels by which the outline of a frame is darker than what is around it
+
 _PALE = 60  # levels the fill of a frame is darker than the page, at most
+_MANY = 400  # thin lines, above which a picture is not looked at line by line
 _WIDEST = 6  # px, border of a frame
 _AS_DARK = 100  # tone of a border that may be as dark as an arrow
 _CROSSING = 21  # px of a border that an arrow covers, at most
 _CLOSED = 0.9  # part of the way around that has a border
+
+
+def without_lanes(bgr: np.ndarray, boxes: Sequence[Box]) -> np.ndarray:
+    """
+    `bgr` with the page in place of large areas of one colour that steps lie on, or `bgr` itself.
+
+    Such are the lanes of a process chart. The edge of a lane looks like a line, the gap between two
+    of them like a flat box, and a step on it is not a dark shape on a white page.
+    """
+    page = page_color(bgr).astype(np.int16)
+    step = float(np.median([box[2] * box[3] for box in boxes] or [0.0]))
+    grounds = [ground for box in boxes if (ground := _around(bgr, box)) is not None]
+    out, wide = bgr, bgr.astype(np.int16)
+    done: list[np.ndarray] = []
+    for ground in grounds:
+        same = sum(np.abs(ground - other).max() <= _SAME_SHADE for other in grounds)
+        if (
+            same < 2
+            or np.abs(ground - page).max() <= _COLOURED
+            or any(np.abs(ground - other).max() <= _SAME_SHADE for other in done)
+        ):
+            continue
+        done.append(ground)
+        flat = (np.abs(wide - ground).max(axis=2) <= _SAME_SHADE).astype(np.uint8)
+        area = cv2.morphologyEx(flat, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(area, connectivity=4)
+        large = stats[:, cv2.CC_STAT_AREA] > _LARGE * step
+        large[0] = False
+        area = large[labels]
+        if not area.any() or _is_outlined(wide, area, np.minimum(ground, page)):
+            continue
+        # All that is drawn on it gets lighter or darker with it, apart from the steps.
+        hull = np.zeros(area.shape, np.uint8)
+        contours, _ = cv2.findContours(
+            area.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        cv2.drawContours(hull, contours, -1, 1, cv2.FILLED)
+        rim = (cv2.dilate(hull, np.ones((7, 7), np.uint8)) > 0) & (hull == 0)
+        for x, y, w, h in boxes:
+            hull[max(int(y) - 1, 0) : int(y + h) + 2, max(int(x) - 1, 0) : int(x + w) + 2] = 0
+        if out is bgr:
+            out = bgr.copy()
+        moved = np.clip(wide * (page / np.maximum(ground, 1)), 0, 255).astype(np.uint8)
+        out[hull > 0] = moved[hull > 0]
+        low, high = np.minimum(ground, page) - 4, np.maximum(ground, page) + 4
+        between = ((wide >= low) & (wide <= high)).all(axis=2)
+        out[(flat > 0) & area | rim & between] = page
+    return out
+
+
+def _around(bgr: np.ndarray, box: Box) -> np.ndarray | None:
+    """The colour all around a box, or None if there is no such colour."""
+    x, y, w, h = box
+    near, far = 0.3 * min(w, h), 0.45 * min(w, h)
+    left, top = max(int(x - far), 0), max(int(y - far), 0)
+    part = bgr[top : int(y + h + far) + 1, left : int(x + w + far) + 1]
+    ring = np.ones(part.shape[:2], bool)
+    ring[
+        max(int(y - near) - top, 0) : int(y + h + near) + 1 - top,
+        max(int(x - near) - left, 0) : int(x + w + near) + 1 - left,
+    ] = False
+    pixels = part[ring].astype(np.int16)
+    if len(pixels) < 20:
+        return None
+    colour = np.median(pixels, axis=0).astype(np.int16)
+    alike = (np.abs(pixels - colour).max(axis=1) <= _SAME_SHADE).mean()
+    return colour if alike > _MOSTLY else None
+
+
+def _is_outlined(wide: np.ndarray, area: np.ndarray, paler: np.ndarray) -> bool:
+    """True if a line runs around an area that is darker than both the area and the page."""
+    mask = area.astype(np.uint8)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    hull = cv2.drawContours(np.zeros_like(mask), contours, -1, 1, cv2.FILLED)
+    rim = (cv2.dilate(hull, np.ones((7, 7), np.uint8)) > 0) & (hull == 0)
+    inner = hull > cv2.erode(hull, np.ones((3, 3), np.uint8))
+    dark = (wide < paler - _LINE).all(axis=2) & rim
+    near = cv2.dilate(dark.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    return bool(near[inner].mean() > 0.5)
 
 
 def without_frames(gray: np.ndarray, plain: np.ndarray, boxes: Sequence[Box]) -> np.ndarray:
@@ -50,10 +138,13 @@ def without_frames(gray: np.ndarray, plain: np.ndarray, boxes: Sequence[Box]) ->
         # mostly paler than arrows. If not, all long lines count.
         pale = (1 - mask) & (cv2.erode(plain, np.ones((3, 3), np.uint8)) > _AS_DARK)
         regions = []
-        for lines in (pale.astype(np.uint8), 1 - mask):
+        for has_arrows, lines in enumerate((pale.astype(np.uint8), 1 - mask)):
             split = joined.copy()
-            for shape in ((1, length), (length, 1)):
-                line = cv2.morphologyEx(lines, cv2.MORPH_OPEN, np.ones(shape, np.uint8))
+            shapes = (1, length), (length, 1)
+            long = [cv2.morphologyEx(lines, cv2.MORPH_OPEN, np.ones(s, np.uint8)) for s in shapes]
+            if has_arrows:
+                long = _without_arrows(long, boxes)
+            for shape, line in zip(shapes, long, strict=True):
                 # Also where an arrow crosses it
                 over = np.ones((min(shape[0], _CROSSING), min(shape[1], _CROSSING)), np.uint8)
                 split[cv2.morphologyEx(line, cv2.MORPH_CLOSE, over) > 0] = 0
@@ -93,6 +184,50 @@ def without_frames(gray: np.ndarray, plain: np.ndarray, boxes: Sequence[Box]) ->
     if lanes:
         _clear_headings(clean, plain, lanes, side, blank)
     return clean
+
+
+def _without_arrows(long: list[np.ndarray], boxes: Sequence[Box]) -> list[np.ndarray]:
+    """
+    The horizontal and the vertical lines without those of arrows.
+
+    A line of a frame ends on other lines of frames. That of an arrow ends at a step or in a bend
+    that leads to one.
+    """
+    kept: list[dict[int, tuple[int, int, int]]] = []  # thin lines: where they are, begin and end
+    drawn, free = [], []
+    for k, line in enumerate(long):
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(line, connectivity=8)
+        sizes = stats[:, 3 - k]
+        thin = np.flatnonzero(sizes[1:] <= _WIDEST) + 1
+        across = stats[:, 1 - k] + sizes // 2
+        first, last = stats[:, k], stats[:, k] + stats[:, 2 + k] - 1
+        kept.append({int(i): (int(across[i]), int(first[i]), int(last[i])) for i in thin})
+        drawn.append(labels)
+        free.append(np.ones(count, bool))
+    if max(len(lines) for lines in kept) > _MANY:
+        return long
+    near = [(b[0] - 5, b[1] - 5, b[0] + b[2] + 5, b[1] + b[3] + 5) for b in boxes]
+
+    def ends_well(k: int, across: int, end: int) -> bool:
+        x, y = (end, across) if k == 0 else (across, end)
+        if any(a <= x <= c and b <= y <= d for a, b, c, d in near):
+            return False
+        height, width = drawn[0].shape
+        if min(x, y) < 4 or x > width - 5 or y > height - 5:
+            return True
+        around = drawn[1 - k][max(y - 4, 0) : y + 5, max(x - 4, 0) : x + 5]
+        return bool(free[1 - k][around[around > 0]].any())
+
+    changed = True
+    while changed:
+        changed = False
+        for k in (0, 1):
+            for i, (across, first, last) in list(kept[k].items()):
+                if not (ends_well(k, across, first) and ends_well(k, across, last)):
+                    free[k][i] = False
+                    del kept[k][i]
+                    changed = True
+    return [np.where(free[k][drawn[k]], line, 0).astype(np.uint8) for k, line in enumerate(long)]
 
 
 def _beside(a: Box, b: Box) -> bool:
