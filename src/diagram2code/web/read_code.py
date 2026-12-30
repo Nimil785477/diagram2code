@@ -266,6 +266,26 @@ def _javascript(code: str) -> tuple[list[_Step], list[tuple[str, int]], Remarks]
     return steps, start, remarks
 
 
+def js_words(code: str) -> list[tuple[str, int]]:
+    """Every word of the code with its place, without comments and texts."""
+    return [(t.text, t.start) for t in _JavaScript(code).tokens if t.kind == "word"]
+
+
+def js_step_ends(code: str) -> list[tuple[str, int, int]]:
+    """(name, start, end) of every function that stands on its own."""
+    js, found, i = _JavaScript(code), [], 0
+    while i < len(js.tokens):
+        function = _js_function(js, i)
+        if function:
+            last = js.pairs[function[3]]
+            end = js.tokens[last].end + (js.text(last + 1) == ";")
+            found.append((function[0], js.tokens[i].start, end))
+            i = last + 1
+        else:
+            i = js.pairs.get(i, i) + 1
+    return found
+
+
 def _js_above(js: _JavaScript, begins: int) -> list[tuple[int, str]]:
     """The // comments above a step, with or without its /** label */ in between."""
     found = []

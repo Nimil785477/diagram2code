@@ -12,6 +12,14 @@
   and deletes it.
 - **Check** goes to each symbol that may be wrong, next to the original.
 - **Turn round** makes an arrow point the other way.
+- **An edit box beside whatever you click.** Delete a step, an arrow or a frame, change or add text, write Yes and
+  No on arrows, and choose shapes from drawings of them. If a deleted step had one arrow in and one out, they
+  become one arrow. Code of your own in other steps stays.
+- **A colour wheel**, with the colours of the chart and, where the browser allows it, one picked from the original.
+- **Undo and Redo** for changes in the diagram, also with Ctrl+Z and Ctrl+Y.
+
+### Changed
+- A fresher look for buttons, menus and panels in the same places, with more room for the diagram on a phone.
 
 ### Fixed
 - Loops that go back to an earlier step and end on another arrow, also when a word interrupts them, when the

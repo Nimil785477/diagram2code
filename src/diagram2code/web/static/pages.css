@@ -2,14 +2,16 @@
 /* The pages around the app: symbols, help, questions, privacy. Same ink and paper as the app. */
 
 :root {
-  --film: #e9eef2;
+  --film: #f4f7f9;
   --sheet: #ffffff;
   --ink: #16233b;
-  --soft: #55647a;
-  --rule: #c3ced8;
-  --line: #2a5da8;
+  --soft: #58677c;
+  --rule: #dde4eb;
+  --firm: #c3ced8;
+  --line: #2460d3;
   --marker: #ffdf5e;
   --wrong: #b42318;
+  --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
   --lettering: Bahnschrift, "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
   --typed: "Cascadia Code", "SF Mono", Consolas, "DejaVu Sans Mono", monospace;
 }
@@ -30,7 +32,7 @@ body {
   margin: 0;
   background: var(--film);
   color: var(--ink);
-  font: 17px/1.55 var(--lettering);
+  font: 16px/1.6 var(--ui);
 }
 
 a {
@@ -52,7 +54,9 @@ a {
   align-items: center;
   padding: 10px 16px;
   border-bottom: 1px solid var(--rule);
-  background: var(--film);
+  background: var(--sheet);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .top .home {
@@ -61,8 +65,7 @@ a {
   align-items: center;
   margin-right: auto;
   color: var(--ink);
-  font-size: 21px;
-  font-weight: 600;
+  font: 600 19px/1.2 var(--lettering);
   letter-spacing: -0.01em;
   text-decoration: none;
 }
@@ -95,6 +98,7 @@ main.text {
 
 h1 {
   margin: 0 0 10px;
+  font-family: var(--lettering);
   font-size: clamp(32px, 5vw, 44px);
   font-weight: 600;
   line-height: 1.08;
@@ -103,6 +107,7 @@ h1 {
 
 h2 {
   margin: 56px 0 10px;
+  font-family: var(--lettering);
   font-size: 27px;
   font-weight: 600;
   line-height: 1.2;
@@ -154,15 +159,16 @@ li code,
 td code,
 dd code {
   padding: 1px 5px;
-  border-radius: 2px;
-  background: #dbe3ea;
+  border-radius: 5px;
+  background: #e4eaf0;
 }
 
 .code {
   overflow-x: auto;
   margin: 0 0 16px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--rule);
+  border-radius: 10px;
   background: var(--sheet);
   line-height: 1.6;
 }
@@ -188,18 +194,19 @@ th {
 .button {
   display: inline-block;
   padding: 6px 13px;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
+  border: 1px solid var(--firm);
+  border-radius: 8px;
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
-  font-size: 16px;
+  font-size: 14px;
+  font-weight: 500;
   text-decoration: none;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
-  border-color: var(--ink);
+  background: #eef2f6;
 }
 
 .button:disabled {
@@ -211,6 +218,10 @@ th {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--sheet);
+}
+
+.button-main:hover:not(:disabled) {
+  background: #263a60;
 }
 
 .button-main:disabled {
@@ -233,8 +244,8 @@ th {
 .search {
   width: min(460px, 100%);
   padding: 8px 12px;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
+  border: 1px solid var(--firm);
+  border-radius: 8px;
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
@@ -304,17 +315,16 @@ th {
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  border: solid var(--rule);
-  border-width: 1px 0 0 1px;
+  gap: 8px;
 }
 
 .tile {
-  padding: 10px 10px 8px;
-  border: solid var(--rule);
-  border-width: 0 1px 1px 0;
+  padding: 10px 10px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
   background: var(--sheet);
   color: var(--ink);
-  font: 14px/1.25 var(--lettering);
+  font: 13.5px/1.3 var(--ui);
   text-align: left;
   cursor: pointer;
 }
@@ -325,18 +335,21 @@ th {
 }
 
 .tile:hover {
-  background: #f3f6f8;
+  border-color: var(--firm);
+  background: #f7f9fb;
 }
 
 .tile[aria-current="true"] {
+  border-color: #e6c22e;
   background: var(--marker);
 }
 
 .one {
   position: sticky;
   top: 74px;
-  padding: 18px 20px 20px;
-  border: 1px solid var(--ink);
+  padding: 20px 22px 22px;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgb(22 35 59 / 8%), 0 8px 24px rgb(22 35 59 / 10%);
   background: var(--sheet);
 }
 
@@ -373,8 +386,9 @@ th {
 }
 
 .plate {
-  padding: 18px;
+  padding: 20px;
   border: 1px solid var(--rule);
+  border-radius: 14px;
   background: var(--sheet);
 }
 
@@ -475,7 +489,7 @@ details > :last-child {
 
 .topics > div {
   padding: 16px 0;
-  border-top: 1px solid var(--ink);
+  border-top: 1px solid var(--rule);
 }
 
 .topics h3 {

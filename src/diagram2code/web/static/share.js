@@ -242,13 +242,23 @@ $("export-menu").addEventListener("click", async (event) => {
   }
 });
 
-/** Menus open right under their button. */
+/** Menus open right under their button, or above it if there is no room below. */
 for (const button of document.querySelectorAll("[popovertarget]")) {
   const menu = $(button.getAttribute("popovertarget"));
-  menu.addEventListener("beforetoggle", (event) => {
+  button.addEventListener("click", () => (menu.opener = button));
+  if (menu.isPlaced) continue;
+  menu.isPlaced = true;
+  menu.addEventListener("beforetoggle", () => {
+    const { left, bottom } = (menu.opener || button).getBoundingClientRect();
+    menu.style.left = `${left}px`;
+    menu.style.top = `${bottom + 6}px`;
+  });
+  menu.addEventListener("toggle", (event) => {
     if (event.newState !== "open") return;
-    const { left, bottom } = button.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - 300))}px`;
-    menu.style.top = `${bottom + 4}px`;
+    const { left, top, bottom } = (menu.opener || button).getBoundingClientRect();
+    const { width, height } = menu.getBoundingClientRect();
+    const isBelow = bottom + 6 + height <= window.innerHeight - 8;
+    menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    menu.style.top = `${Math.max(8, isBelow ? bottom + 6 : top - height - 6 > 8 ? top - height - 6 : window.innerHeight - height - 8)}px`;
   });
 }

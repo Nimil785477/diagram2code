@@ -28,6 +28,7 @@ const view = {
     }
     $("zoom-fit").disabled = !view.part;
     view.moveGrid();
+    placeEditor();
   },
   /** The dots behind the diagram move along with it. */
   moveGrid() {
@@ -113,7 +114,10 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 $("beside").addEventListener("click", view.toggleBeside);
-new ResizeObserver(view.moveGrid).observe($("canvas"));
+new ResizeObserver(() => {
+  view.moveGrid();
+  placeEditor();
+}).observe($("canvas"));
 
 let grabbed = null;
 for (const sheet of view.sheets) {

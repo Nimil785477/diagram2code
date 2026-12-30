@@ -18,22 +18,23 @@
     <header class="bar">
       <h1><img src="icon.svg" alt="" width="26" height="26" />diagram2code</h1>
       <div class="bar-group">
-        <button id="open" class="button button-main" type="button">Open diagram</button>
-        <button id="examples" class="button" type="button" popovertarget="example-menu">Examples</button>
-        <button id="history" class="button" type="button">History</button>
+        <button id="open" class="button button-main" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3.5M6 7l4-4 4 4M3.5 12.5v4h13v-4" /></svg>Open diagram</button>
+        <button id="examples" class="button button-bare" type="button" popovertarget="example-menu">Examples<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></button>
+        <button id="history" class="button button-bare" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4v4h4M4.4 8a6.5 6.5 0 1 1-.7 4M10 6.5V10l2.6 1.8" /></svg>History</button>
         <input id="file" type="file" accept="image/*" hidden />
       </div>
       <div class="bar-group bar-end">
-        <button id="check" class="button" type="button" disabled>Test code</button>
-        <button id="copy" class="button" type="button" disabled>Copy code</button>
-        <button id="share" class="button" type="button" disabled>Share</button>
-        <button id="export" class="button" type="button" popovertarget="export-menu" disabled>Export</button>
+        <button id="check" class="button button-bare" type="button" title="Test code" disabled><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l9.5 6L6 16z" /></svg><span>Test code</span></button>
+        <button id="copy" class="button button-bare" type="button" title="Copy code" disabled><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 7.5h9v9h-9zM12.5 7.5v-4h-9v9h4" /></svg><span>Copy code</span></button>
+        <button id="share" class="button button-bare" type="button" title="Share" disabled><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1-1" /></svg><span>Share</span></button>
+        <button id="export" class="button" type="button" title="Export" popovertarget="export-menu" disabled><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.5M6 9l4 4 4-4M3.5 12.5v4h13v-4" /></svg><span>Export</span><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></button>
       </div>
     </header>
 
     <main id="panes" class="panes">
       <section id="diagram" class="pane diagram is-empty" aria-label="Diagram">
         <div id="empty" class="empty">
+          <svg class="icon empty-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h7v5H4zM9 12.5h7v4H9zM7.5 8.5v6H9" /></svg>
           <p class="empty-lead">Drop a flowchart here</p>
           <p>Paste a screenshot or a Mermaid chart, open a file, or start typing code on the right.</p>
         </div>
@@ -54,50 +55,68 @@
           <button id="unsure" class="tool tool-word tool-unsure" type="button" title="Show the next symbol that may be wrong" hidden>
             Check <b id="unsure-count"></b>
           </button>
+          <button id="undo" class="tool" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4 4 7.5 7.5 11M4 7.5h7.5a4.5 4.5 0 0 1 0 9H8" /></svg>
+          </button>
+          <button id="redo" class="tool" type="button" aria-label="Redo" title="Redo (Ctrl+Y)" disabled>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 16 7.5 12.5 11M16 7.5H8.5a4.5 4.5 0 0 0 0 9H12" /></svg>
+          </button>
+          <i class="tool-line"></i>
           <button id="zoom-out" class="tool" type="button" aria-label="Zoom out" title="Zoom out">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10h11" /></svg>
           </button>
           <button id="zoom-in" class="tool" type="button" aria-label="Zoom in" title="Zoom in">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10h11M10 4.5v11" /></svg>
           </button>
-          <button id="zoom-fit" class="tool tool-word" type="button" disabled>Fit</button>
+          <button id="zoom-fit" class="tool tool-word" type="button" title="Show all of the diagram" disabled>Fit</button>
+          <i class="tool-line"></i>
           <button id="beside" class="tool tool-word" type="button" aria-label="Side by side" title="Show the original picture next to the diagram" aria-pressed="false" hidden>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2zM8 3v10" /></svg>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v12H3zM10 4v12" /></svg>
             <span>Side by side</span>
           </button>
           <button id="full" class="tool" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4" /></svg>
           </button>
         </div>
         <form id="namer" class="namer" hidden>
-          <input id="name" aria-label="Step name" autocomplete="off" maxlength="80" />
+          <input id="name" aria-label="Text of the step" placeholder="Type its text" autocomplete="off" maxlength="80" />
         </form>
         <label id="compare-field" class="compare" hidden
-          ><input id="compare" type="checkbox" /> Show the original picture</label
+          ><input id="compare" class="switch" type="checkbox" /> <span>Original<span class="wide-only"> picture</span></span></label
         >
-        <form id="styler" class="styler" aria-label="Shape and colours" hidden>
+        <div id="editor" class="editor-box" role="toolbar" aria-label="Edit what is chosen" hidden>
           <p id="doubt" class="doubt" hidden>Is this symbol right? <button id="doubt-yes" class="button" type="button">Yes</button></p>
-          <label class="field" data-for="step">Shape <select id="shape"></select></label>
-          <label class="field" data-for="step">Fill <input id="fill" type="color" /></label>
-          <label class="field" data-for="step">Outline <input id="stroke" type="color" /></label>
-          <label class="field" data-for="step">Text <input id="text" type="color" /></label>
-          <label class="field" data-for="arrow"
-            >Arrow
-            <select id="kind">
-              <option value="straight">Straight</option>
-              <option value="elbow">Square corners</option>
-              <option value="curved">Curved</option>
-              <option value="zigzag">Zigzag, sent far</option>
-            </select></label
-          >
-          <label class="field" data-for="arrow">Colour <input id="line" type="color" /></label>
-          <label class="field" data-for="arrow"><input id="dashed" type="checkbox" /> Dashed</label>
-          <label class="field" data-for="arrow"
-            >Text <input id="arrow-text" type="text" maxlength="48" autocomplete="off"
-          /></label>
-          <button id="turn" class="button" type="button" data-for="arrow">Turn round</button>
-          <button id="plain" class="button" type="button">Reset look</button>
-        </form>
+          <button id="shape" class="tool tool-menu" type="button" data-for="step" title="Shape" popovertarget="shape-menu"><svg></svg><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></button>
+          <button id="kind" class="tool tool-menu" type="button" data-for="arrow" title="Line" popovertarget="kind-menu">
+            <svg viewBox="0 0 24 21" aria-hidden="true"><path id="kind-line" d="" /></svg><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
+          </button>
+          <button id="dashed" class="tool" type="button" data-for="arrow" aria-pressed="false" aria-label="Dashed line" title="Dashed line">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10h3.5M8.3 10h3.5M14 10h3.5" /></svg>
+          </button>
+          <span class="swatches" data-for="step arrow">
+            <button id="fill" class="swatch" type="button" data-for="step" data-name="Fill" aria-label="Fill colour" title="Fill colour" popovertarget="color-menu"></button>
+            <button id="stroke" class="swatch is-ring" type="button" data-for="step" data-name="Outline" aria-label="Outline colour" title="Outline colour" popovertarget="color-menu"></button>
+            <button id="text" class="swatch is-letter" type="button" data-for="step" data-name="Text" aria-label="Text colour" title="Text colour" popovertarget="color-menu"></button>
+            <button id="line" class="swatch" type="button" data-for="arrow" data-name="Line" aria-label="Line colour" title="Line colour" popovertarget="color-menu"></button>
+          </span>
+          <i class="tool-line" data-for="step arrow"></i>
+          <button id="words" class="tool tool-word" type="button" data-for="step" title="The text in this step">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 6.5v-2h11v2M10 4.5v11M8 15.5h4" /></svg><span id="words-name">Edit text</span>
+          </button>
+          <button id="labels" class="tool tool-word" type="button" data-for="step arrow" title="The text on an arrow, such as Yes or No" popovertarget="labels-menu">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h9l4.5 3.5-4.5 3.5H3zM6 10h4" /></svg><span id="labels-name">Labels</span>
+          </button>
+          <button id="turn" class="tool tool-word" type="button" data-for="arrow" title="Make the arrow point the other way">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7.5h12M13 4.5l3 3-3 3M16 13H4M7 10l-3 3 3 3" /></svg><span>Turn round</span>
+          </button>
+          <i class="tool-line" data-for="step arrow"></i>
+          <button id="plain" class="tool" type="button" data-for="step arrow" aria-label="Reset look" title="Reset shape and colours">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M11 4.5 16 9.5 9.5 16H6.5L3.5 13zM7.5 8 12.5 13M9.5 16h7" /></svg>
+          </button>
+          <button id="remove" class="tool tool-remove" type="button" aria-label="Delete" title="Delete (Del)">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5v-2h4v2M5 5.5l.7 11h8.6l.7-11M8.3 8.5v5M11.7 8.5v5" /></svg>
+          </button>
+        </div>
         <p id="taught" class="taught" role="status" hidden>
           <span id="taught-what"></span>
           <button id="taught-alike" class="link" type="button" hidden></button>
@@ -182,6 +201,33 @@
       <button type="button" data-export="live">In Mermaid Live Editor</button>
     </div>
 
+    <div id="shape-menu" class="menu menu-shapes" popover>
+      <p>Shape</p>
+      <div id="shape-choices" class="shape-choices"></div>
+    </div>
+    <div id="kind-menu" class="menu menu-lines" popover></div>
+    <div id="labels-menu" class="menu menu-labels" popover>
+      <p>Text on arrows</p>
+      <div id="label-rows"></div>
+    </div>
+    <div id="color-menu" class="menu menu-color" popover>
+      <p><span id="color-name">Fill</span> colour</p>
+      <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Hue and strength" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0">
+        <canvas id="wheel-disc" width="336" height="336"></canvas>
+        <span id="wheel-mark" class="wheel-mark"></span>
+      </div>
+      <input id="bright" class="bright" type="range" min="0" max="100" aria-label="Brightness" />
+      <div class="hex-row">
+        <input id="hex" type="text" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour as a code" />
+        <button id="dropper" class="button" type="button" title="Take a colour from the screen, such as from the original picture">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M11 6l3 3M12.5 4.5a2.1 2.1 0 0 1 3 3L8 15l-3.5.5L5 12z" /></svg>Pick
+        </button>
+      </div>
+      <div id="color-used-part"><p>In this chart</p><div id="color-used" class="swatch-row"></div></div>
+      <p>More</p>
+      <div id="color-more" class="swatch-row"></div>
+    </div>
+
     <dialog id="share-box" class="box" aria-labelledby="share-title">
       <h2 id="share-title">Share this diagram</h2>
       <p>
@@ -216,7 +262,7 @@
       <p>When you correct a symbol, small views of it are kept in this browser. Symbols that look like it are then read your way. These views are never sent.</p>
       <div id="learned-list" class="rows"></div>
       <p id="nothing-learned" class="small">Nothing yet. Choose a step in a picture that was read, and give it the right shape.</p>
-      <label class="field"><input id="teach" type="checkbox" /> Learn from my corrections on this device</label>
+      <label class="field"><input id="teach" class="switch" type="checkbox" /> Learn from my corrections on this device</label>
       <form method="dialog" class="box-end">
         <button id="forget-learned" class="button" type="button">Forget everything</button>
         <button class="button">Close</button>
@@ -265,7 +311,7 @@
         <label id="with-diagram-field" class="field"><input name="diagram" type="checkbox" checked /> Add the diagram that is open</label>
         <p id="feedback-where" class="small"></p>
         <div id="choice" class="choice" hidden>
-          <label class="field"><input id="learn" type="checkbox" /> diagram2code may learn from everything I make here</label>
+          <label class="field"><input id="learn" class="switch" type="checkbox" /> diagram2code may learn from everything I make here</label>
           <button id="forget-sent" class="link" type="button" hidden></button>
         </div>
         <p id="feedback-note" class="small" role="status"></p>
@@ -280,6 +326,8 @@
     <script src="engine.js"></script>
     <script src="shapes.js"></script>
     <script src="app.js"></script>
+    <script src="edit.js"></script>
+    <script src="color.js"></script>
     <script src="wait.js"></script>
     <script src="sync.js"></script>
     <script src="view.js"></script>

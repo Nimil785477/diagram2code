@@ -48,6 +48,7 @@ from .flow import Flow, from_detection, mark_forks, place, to_name
 from .look import KINDS, NODE_COLORS, SHAPES, check_color, read_node, write_arrow, write_node
 from .mermaid import rename_mermaid, restyle_mermaid
 from .read_code import CodeError, read_code
+from .remove import cut, without
 from .write_code import LANGUAGES, write_code
 
 _POINTED_AT = 0.4  # how clear the arrowhead at such a step is, from 0 to 1, at least
@@ -684,6 +685,42 @@ def turn(code: str, language: str, arrow: list[str], previous: Flow) -> dict[str
     return write(mark_forks(flow), language)
 
 
+def remove(code: str, language: str, target: Any, previous: Flow) -> dict[str, Any]:
+    """
+    Take a step, an arrow or a frame out. `target` is a step id, [from, to] or {"frame": position}.
+
+    The answer also has "joined": the two steps that are joined now that a step between is gone.
+    """
+    _check_language(language)
+    flow = read(code, language, previous).get("flow")
+    if flow is None:
+        raise RequestError("Fix the marked line first.")
+    if isinstance(target, dict):
+        is_there = target.get("frame") in range(len(flow.get("frames") or []))
+    elif isinstance(target, list):
+        is_there = target in [[edge["from"], edge["to"]] for edge in flow["edges"]]
+    else:
+        is_there = target in [node["id"] for node in flow["nodes"]]
+    if not is_there:
+        raise RequestError("This part of the diagram is no longer in the code.")
+    if isinstance(target, str) and len(flow["nodes"]) == 1:
+        raise RequestError("This is the only step, so it has to stay.")
+    left, joined = without(flow, target)
+    if language == "mermaid" or write_code(flow, language) == code:
+        return {**write(left, language), "joined": joined}
+    changed = cut(code, language, target, flow, left, joined[1] if joined else "")
+    found = read(changed, language, left).get("flow") if changed is not None else None
+    if found is None or _ways(found) != _ways(left):
+        raise RequestError("Delete this in the code. It has code of your own around it.")
+    return {"code": changed, "flow": found, "joined": joined}
+
+
+def _ways(flow: Flow) -> tuple[set, set, int]:
+    """What a flow says, without its looks."""
+    edges = {(edge["from"], edge["to"]) for edge in flow["edges"]}
+    return {node["id"] for node in flow["nodes"]}, edges, len(flow.get("frames") or [])
+
+
 def recall(symbols: dict[str, Any], lessons: list) -> dict[str, Any]:
     """The names of the symbols in a picture that a person has taught before."""
     found = recall_shapes(symbols, lessons)
@@ -776,6 +813,7 @@ CALLS: dict[str, Callable[..., dict[str, Any]]] = {
     "rename": rename,
     "restyle": restyle,
     "turn": turn,
+    "remove": remove,
     "recall": recall,
     "check": check,
 }

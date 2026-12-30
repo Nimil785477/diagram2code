@@ -9,7 +9,7 @@ const page = {
   picture: null, // { url, size } of the opened image
   drafts: {}, // code per language, with the shape of the flow it belongs to
   here: null, // the step the caret is in
-  styled: null, // what the look controls change: { step: id } or { arrow: [from, to] }
+  styled: null, // what the edit box changes: { step: id }, { arrow: [from, to] } or { frame: position }
   problemLine: 0,
   turn: 0, // only the newest answer counts
   known: "", // the code that the engine was last asked to read
@@ -66,6 +66,7 @@ function forgetPicture() {
   page.drafts = {};
   page.here = page.styled = null;
   view.part = null;
+  undo.forget();
   learned.forgetPicture();
 }
 
@@ -98,7 +99,7 @@ async function openPicture(file, isExample = false) {
     show(written.flow);
     if (hasLook(written.flow)) say("code-note", LIMITS[page.language]);
     const taught = known ? ` ${count(known, "symbol")} read the way you taught it.` : "";
-    say("diagram-note", `${describe(written.flow)}${taught} Double-click a step to name it.`);
+    say("diagram-note", `${describe(written.flow)}${taught} Click a step to change it.`);
     lessons.begin(png, written.flow, isExample);
   } catch (error) {
     if (isNewest()) {
@@ -385,7 +386,11 @@ function show(flow) {
     parts.push(make("image", { class: "picture", href: page.picture.url, width, height }));
   }
 
-  for (const frame of frames) parts.push(drawFrame(frame, size));
+  for (const frame of frames) {
+    const drawn = drawFrame(frame, size);
+    drawn.dataset.at = flow.frames.indexOf(frame);
+    parts.push(drawn);
+  }
   const glow = make("g");
   parts.push(glow);
   const lines = new Map(flow.edges.map((e) => [e, route(e, byId[e.from], byId[e.to], flow)]));
@@ -426,7 +431,7 @@ function show(flow) {
     const [down, wide] = roomFor(node.drawn);
     if (node.note) parts.push(drawNote(node, flow, size));
     const isMark = ["bar", "dot", "parallel"].includes(node.drawn);
-    const step = make("g", { class: `step${isMark ? ` is-${node.drawn}` : ""}`, tabindex: 0, role: "button", "aria-label": `${node.label}. Press Enter to rename.` });
+    const step = make("g", { class: `step${isMark ? ` is-${node.drawn}` : ""}`, tabindex: 0, role: "button", "aria-label": `${node.label}. Press Enter to change its text.` });
     step.dataset.id = node.id;
     if (!isFirst && !known.has(node.id)) step.classList.add("is-new");
     const [fill, stroke] = [node.fill || look.fill, node.stroke || look.stroke];
@@ -463,7 +468,7 @@ function show(flow) {
   view.showOriginal();
   for (const id of ["copy", "check", "share", "export"]) $(id).disabled = false;
   if (focused) canvas.querySelector(`.step[data-id="${CSS.escape(focused)}"]`)?.focus();
-  showStyler();
+  showEditor();
   followCaret();
   keepVersion();
   tabs.follow();
@@ -472,7 +477,8 @@ function show(flow) {
 /** A group, a lane or a legend behind the steps, with its name. */
 function drawFrame({ kind, label, bbox: [x, y, w, h] }, size) {
   const frame = make("g", { class: `frame is-${kind}` });
-  frame.append(make("rect", { x, y, width: w, height: h, rx: kind === "group" ? 4 : 0 }));
+  const box = { x, y, width: w, height: h, rx: kind === "group" ? 4 : 0 };
+  frame.append(make("rect", { class: "grip", ...box }), make("rect", { class: "rim", ...box }));
   const words = wrap(kind === "key" ? label || "Key" : label || "", Math.max(8, Math.floor(w / (0.5 * size))));
   const middleY = kind === "key" ? y + h / 2 - ((words.length - 1) / 2) * size * 1.2 : y - size * 0.55;
   if (label || kind === "key") {
@@ -515,118 +521,6 @@ function dotsAt(line, edge, byId, size) {
     make("circle", { class: "dots", r: size * 0.17, cx: line.at[0] + ((b[0] - a[0]) / length) * k * size * 0.75, cy: line.at[1] + ((b[1] - a[1]) / length) * k * size * 0.75 }),
   );
 }
-
-// -- Shapes and colours ----------------------------------------------------------------------
-
-/** What this language cannot say itself. */
-const LIMITS = {
-  python: "Python has no shapes or colours. They are kept in comments that start with @.",
-  javascript: "JavaScript has no shapes or colours. They are kept in comments that start with @.",
-  mermaid: "Mermaid places steps itself, so another program shows these shapes and colours in its own layout.",
-};
-const hasLook = (flow) =>
-  Boolean(
-    flow.look ||
-      flow.frames ||
-      flow.nodes.some((n) => n.fill || n.stroke || n.text || n.shape || n.note) ||
-      flow.edges.some((e) => e.kind || e.dashed || e.stroke || e.jump || e.omitted || e.continued),
-  );
-
-function styledItem() {
-  const { step, arrow } = page.styled || {};
-  if (step) return page.flow.nodes.find((n) => n.id === step);
-  if (arrow) return page.flow.edges.find((e) => e.from === arrow[0] && e.to === arrow[1]);
-  return null;
-}
-
-function showStyler() {
-  const item = page.flow && styledItem();
-  const isStep = Boolean(page.styled?.step);
-  $("styler").hidden = !item;
-  document.querySelectorAll(".way").forEach((w) =>
-    w.classList.toggle("is-here", Boolean(item) && !isStep && w.dataset.from === item.from && w.dataset.to === item.to),
-  );
-  if (!item) return;
-  $("styler").querySelectorAll("[data-for]").forEach((f) => (f.hidden = f.dataset.for !== (isStep ? "step" : "arrow")));
-  const look = page.flow.look || {};
-  $("doubt").hidden = !isStep || !learned.of(item)?.unsure;
-  if (isStep) {
-    $("shape").value = item.drawn;
-    $("fill").value = toHex(item.fill || look.fill) || "#ffffff";
-    $("stroke").value = toHex(item.stroke || look.stroke) || "#16233b";
-    $("text").value = toHex(item.text || look.text) || (isDark(item.fill || look.fill) ? "#ffffff" : "#16233b");
-  } else {
-    $("kind").value = item.kind || "straight";
-    $("dashed").checked = Boolean(item.dashed);
-    $("line").value = toHex(item.stroke || look.arrow) || "#16233b";
-    if (document.activeElement !== $("arrow-text")) $("arrow-text").value = item.label || "";
-  }
-}
-
-/** Change some of the look of the chosen step or arrow, in the code and so in the diagram. Returns whether it worked. */
-async function restyle(changes, isTaught = false) {
-  const item = styledItem();
-  if (!item || waitFor.isBusy) return;
-  if (page.problemLine) {
-    say("diagram-note", "Fix the marked line first, then change how it looks.", true);
-    return;
-  }
-  const { shape, fill, stroke, text, kind, dashed, label } = item;
-  const { step, arrow } = page.styled;
-  const look = step ? { shape: shape || item.drawn, fill, stroke, text } : { kind, dashed, stroke, label };
-  const turn = ++page.turn;
-  try {
-    const done = await ask("restyle", {
-      code: input.value,
-      language: page.language,
-      target: step || arrow,
-      look: changes ? { ...look, ...changes } : step ? {} : { label },
-      previous: page.flow,
-    });
-    if (turn !== page.turn) return;
-    if (done.problem) throw new Error(done.problem.message);
-    if (done.code !== input.value) setCode(done.code, true);
-    clearTimeout(waiting);
-    show(done.flow);
-    say("code-note", LIMITS[page.language]);
-    if (changes?.shape && !isTaught) {
-      await learned.correct(styledItem(), changes.shape);
-      show(page.flow);
-    }
-    return true;
-  } catch (error) {
-    if (turn === page.turn) say("diagram-note", error.message, true);
-  }
-}
-
-for (const [value, name] of Object.entries(SYMBOLS)) $("shape").append(new Option(name, value));
-for (const id of ["shape", "fill", "stroke", "text", "kind"]) {
-  $(id).addEventListener("change", (event) => restyle({ [id]: event.target.value }));
-}
-$("line").addEventListener("change", (event) => restyle({ stroke: event.target.value }));
-$("dashed").addEventListener("change", (event) => restyle({ dashed: event.target.checked }));
-$("arrow-text").addEventListener("change", (event) => restyle({ label: event.target.value.trim() }));
-$("plain").addEventListener("click", () => restyle(null));
-$("turn").addEventListener("click", turnArrow);
-
-/** Make the chosen arrow point the other way. */
-async function turnArrow() {
-  const { arrow } = page.styled || {};
-  if (!arrow || waitFor.isBusy || page.problemLine) return;
-  const turn = ++page.turn;
-  try {
-    const done = await ask("turn", { code: input.value, language: page.language, arrow, previous: page.flow });
-    if (turn !== page.turn) return;
-    setCode(done.code, true);
-    clearTimeout(waiting);
-    page.styled = { arrow: [arrow[1], arrow[0]] };
-    show(done.flow);
-    say("diagram-note", `${describe(done.flow)} The arrow points the other way now.`);
-  } catch (error) {
-    if (turn === page.turn) say("diagram-note", error.message, true);
-  }
-}
-$("styler").addEventListener("submit", (event) => event.preventDefault());
 
 // -- The editor ------------------------------------------------------------------------------
 
@@ -686,12 +580,15 @@ function keepScroll() {
 function setCode(code, canUndo = false) {
   if (canUndo) {
     const active = document.activeElement;
-    input.focus();
+    undo.isOurs = true;
+    input.focus({ preventScroll: true });
     input.select();
     if (!document.execCommand("insertText", false, code)) input.value = code;
+    undo.isOurs = false;
     if (active === document.body) input.blur();
     else active?.focus?.();
   } else {
+    undo.forget();
     input.value = code;
     input.setSelectionRange(0, 0);
     input.scrollTop = input.scrollLeft = 0;
@@ -725,7 +622,7 @@ function goTo(id) {
   const step = page.flow.nodes.find((n) => n.id === id);
   page.here = id;
   page.styled = step ? { step: id } : null;
-  showStyler();
+  showEditor();
   showLine(step?.line);
   document.querySelectorAll(".step, .halo").forEach((s) => s.classList.toggle("is-here", s.dataset.id === id));
   view.mark();
@@ -755,53 +652,6 @@ async function readCode(previous = page.flow) {
     tabs.draw();
   } catch (error) {
     if (turn === page.turn) say("code-note", error.message, true);
-  }
-}
-
-// -- Naming a step ---------------------------------------------------------------------------
-
-let naming = null;
-function startNaming(id) {
-  if (page.problemLine) {
-    say("diagram-note", "Fix the marked line first, then name the step.", true);
-    return;
-  }
-  const step = $("canvas").querySelector(`.step[data-id="${CSS.escape(id)}"]`);
-  const shape = step.querySelector(".shape").getBoundingClientRect();
-  const pane = $("diagram").getBoundingClientRect();
-  naming = id;
-  const form = $("namer");
-  const width = Math.max(150, shape.width);
-  form.style.left = `${shape.left - pane.left + (shape.width - width) / 2}px`;
-  form.style.top = `${shape.top - pane.top + shape.height / 2 - 18}px`;
-  form.style.width = `${width}px`;
-  form.style.height = "36px";
-  form.hidden = false;
-  $("name").value = page.flow.nodes.find((n) => n.id === id).label;
-  $("name").focus();
-  $("name").select();
-}
-
-async function finishNaming(keep) {
-  const id = naming;
-  naming = null;
-  $("namer").hidden = true;
-  const label = $("name").value.trim();
-  const step = page.flow.nodes.find((n) => n.id === id);
-  if (!keep || !id || !label || label === step.label || waitFor.isBusy) return;
-  const turn = ++page.turn;
-  try {
-    const done = await ask("rename", { code: input.value, language: page.language, node_id: id, label, previous: page.flow });
-    if (turn !== page.turn) return;
-    if (done.problem) throw new Error(done.problem.message);
-    setCode(done.code, true);
-    clearTimeout(waiting);
-    page.here = done.flow.nodes.find((n) => n.label === label)?.id || null;
-    show(done.flow);
-    goTo(page.here);
-    say("diagram-note", describe(done.flow));
-  } catch (error) {
-    say("diagram-note", error.message, true);
   }
 }
 
@@ -964,6 +814,7 @@ document.addEventListener("drop", (event) => {
 });
 
 input.addEventListener("input", () => {
+  if (!undo.isOurs) undo.forget(); // what was typed since would be lost
   page.fresh.clear();
   lessons.edited();
   paint();
@@ -988,32 +839,31 @@ input.addEventListener("keydown", (event) => {
 function chooseArrow(way) {
   page.styled = { arrow: [way.dataset.from, way.dataset.to] };
   showLine(styledItem()?.line);
-  showStyler();
+  showEditor();
   say("diagram-note", way.getAttribute("aria-label") + ".");
 }
 
 $("canvas").addEventListener("click", (event) => {
   const step = event.target.closest(".step");
   const way = event.target.closest(".way");
+  const frame = event.target.closest(".frame");
   if (step) goTo(step.dataset.id);
   else if (way) chooseArrow(way);
-  else {
-    page.styled = null;
-    showStyler();
-  }
+  else if (frame) chooseFrame(Number(frame.dataset.at));
+  else unchoose();
 });
 $("canvas").addEventListener("dblclick", (event) => {
   const step = event.target.closest(".step");
   if (step) startNaming(step.dataset.id);
-  else if (event.target.closest(".way")) $("arrow-text").focus();
-  else view.all();
+  else if (event.target.closest(".way")) openLabels();
+  else if (!event.target.closest(".frame")) view.all();
 });
 $("canvas").addEventListener("keydown", (event) => {
   const step = event.target.closest(".step");
-  if (step && (event.key === "Enter" || event.key === "F2")) {
-    event.preventDefault();
-    startNaming(step.dataset.id);
-  }
+  if (event.key !== "Enter" && event.key !== "F2") return;
+  event.preventDefault();
+  if (step) startNaming(step.dataset.id);
+  else if (event.target.closest(".way")) openLabels();
 });
 $("canvas").addEventListener("focusin", (event) => {
   const step = event.target.closest(".step");
@@ -1021,15 +871,6 @@ $("canvas").addEventListener("focusin", (event) => {
   if (step) goTo(step.dataset.id);
   else if (way) chooseArrow(way);
 });
-$("namer").addEventListener("submit", (event) => {
-  event.preventDefault();
-  finishNaming(true);
-});
-$("name").addEventListener("blur", () => finishNaming(true));
-$("name").addEventListener("keydown", (event) => {
-  if (event.key === "Escape") finishNaming(false);
-});
-
 $("copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(input.value);
   say("code-note", "Code copied.");
